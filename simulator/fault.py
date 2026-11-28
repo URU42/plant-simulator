@@ -82,8 +82,10 @@ class Propagation(StrictModel):
 
 
 # discharge_valve_restriction: 펌프 자체 토출 차단밸브(정적 계산 전용 모드 config/fault_modes_calc.yaml). 트윈 회로는 쓰지 않는다.
+# valve_leak: 왕복동 압축기 1단 밸브 누설 역류 비율(D14a, simulator.physics_compressor). 원심 압축기의 오염·흡입 제한은
+# impeller_wear·strainer_blockage 를 같은 뜻(헤드·효율 저하, 흡입 저항)으로 다시 쓴다.
 HydraulicParameter = Literal["strainer_blockage", "impeller_wear", "valve_restriction", "suction_temperature_rise",
-                             "discharge_valve_restriction"]
+                             "discharge_valve_restriction", "valve_leak"]
 
 
 class HydraulicEffect(StrictModel):

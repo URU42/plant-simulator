@@ -131,6 +131,11 @@ def test_physical_tags_get_no_synthetic_effect(key, plants, modes, config_dir):
         for m in modes.values():
             if m.applies_to(e):
                 active = gen._active([FaultEvent(f"{e.equip_id}-{m.id}", e.equip_id, m, 0.0)])
+                owner = gen.physics._owner.get(e.equip_id)
+                # 예외(D14a): 압축기 회로는 회로가 계산하지 않는 모드(서지 맥동·저유량·액체 유입 등)의 경험 효과를 자기 회로 태그에 얹는다.
+                if getattr(owner, "overlay_unmapped", False) and not gen.physics.physical_parameters(m, e.equip_id):
+                    assert not (set(active) & gen.physics.tag_keys) - owner.tag_keys, (e.equip_id, m.id)
+                    continue
                 assert not set(active) & gen.physics.tag_keys, (e.equip_id, m.id)
 
 

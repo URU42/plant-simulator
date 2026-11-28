@@ -138,7 +138,9 @@ def run_case(key: str, equip_id: str, mode_id: str, seed: int) -> dict:
             "delta_sigma": {"/".join(k): delta[k] for k in sorted(a.tag_keys)},
             "judgement": {e: {"level": lv, "tags": hits} for e, (lv, hits) in judged.items()},
             "linked_changed": [k for k, v in linked.items() if abs(v) >= CHANGED], "linked_unchanged": [k for k, v in linked.items() if abs(v) < CHANGED],
-            "outside_changed": sorted("/".join(k) for k in got if got[k] != base[k] and k not in a.tag_keys and k not in own),
+            # 진동·베어링(D14b, mech_keys)은 회로 해를 따르는 회로 설비 태그다
+            "outside_changed": sorted("/".join(k) for k in got if got[k] != base[k] and k not in a.tag_keys
+                                      and k not in getattr(a, "mech_keys", set()) and k not in own),
             "residuals": {"mass_kg_s": state.mass_residual_kg_s, "pump_pa": state.pump_pressure_residual_pa,
                           "branch_pa": max(abs(b.pressure_residual_pa) for b in state.branches)},
         })

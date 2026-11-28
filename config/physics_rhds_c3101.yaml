@@ -1,0 +1,35 @@
+# synthetic assumption: C-3101 압축기 물리 회로(D14a). scripts/calibrate_compressors.py 로 생성.
+# 물성·곡선·저항·검증 최대 크기는 합성 설계 선택이며 현장 자료가 아니다. 정상 해는 마스터 운전점 μ 를 재현한다.
+#   basis: 마스터 정상 운전점 역산, synthetic assumption
+#   polytropic_efficiency: 0.365495
+#   head_j_kg: 40649.2
+#   system: loop
+compressor:
+  plant_id: PL-RHDS
+  unit_id: UNIT-RHDS-03
+  equip_id: C-3101
+  provenance: synthetic assumption
+  driver: GB-3101
+  atmospheric_pa: 101325.0
+  gas:
+    molar_mass_kg_kmol: 6.0
+    heat_capacity_ratio: 1.38
+    compressibility: 1.0
+  source_abs_pa: 14096324.999999998
+  suction_temp_k: 318.45
+  speed_rpm: 9210.1
+  max_temperature_rise_k: 15.0
+  kind: centrifugal
+  outlet_abs_pa: 14227624.999999998
+  discharge_coeff: 305384.75463487016
+  curve:
+    reference_speed_rpm: 9210.1
+    shutoff_head_j_kg: 46746.57079642263
+    rated_head_j_kg: 40649.19199688925
+    rated_flow_m3_s: 0.3518909706155899
+    rated_efficiency: 0.365494814049413
+    efficiency_curvature: 0.5
+    surge_flow_m3_s: 0.2463236794309129
+  max_inlet_coeff: 167292.52635416156
+  max_fouling_head_loss: 0.34105140456493965
+  max_fouling_efficiency_loss: 0.2046308427389638

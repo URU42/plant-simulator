@@ -27,10 +27,11 @@ from simulator.physics.npsh import collapse_extrapolation
 from simulator.physics.pump import GRAVITY_M_S2
 from simulator.physics.station import SolveError, Stopped, StationResult, UnitState
 from simulator.physics_adapter import booster_strainer_centers, drive_centers, header_centers, redundant_centers, strainer_centers, PhysicsAdapter, PhysicsBundle, _outflow, load_physics
+from simulator.physics_compressor import DRIVER_SPEED, CompressorAdapter
 from simulator.physics_single import SingleAdapter
 
 PLANTS = ("cdu", "hou", "rfcc", "rhds", "vrds")
-ENGINE = "static-v1.1"
+ENGINE = "static-v1.3"        # v1.2 (2026-11-28 D14a): 압축기·블로어 물리 회로와 축 구동 사슬. v1.3 (D14b): 진동·베어링 온도
 EPS = 1e-9
 LEVELS = (("trip_hi", "trip"), ("trip_lo", "trip"), ("alarm_hi", "alarm"), ("alarm_lo", "alarm"),
           ("warn_hi", "warn"), ("warn_lo", "warn"))
@@ -216,6 +217,7 @@ class PlantCalc:
         self.circuit_of = {**{eid: self.physics.circuit_of(eid) for eid in self.physics.roles},
                            **{a.primary: a.circuit_id for a in self.extra}}
         self.adapters = {a.circuits()[0]["id"]: a for a in [*self.physics.adapters, *self.extra]}
+        self.mech_keys = {k for a in self.adapters.values() for k in getattr(a, "mech_keys", set())}
         # 정상 해는 시작할 때 한 번 풀고 읽기만 한다 (요청 사이 공유, 쓰기 없음)
         self._ref_station: dict[str, StationResult] = {}
         for a in self.adapters.values():
@@ -236,11 +238,14 @@ class PlantCalc:
     def _explained(self, p: Param) -> Param:
         """0~1 로 정의한 고장 크기 파라미터(막힘·마모·흡입 온도)의 단위를 '배수'로 바꾸고, 1 의 물리적 뜻을 note 앞에 붙인다.
         뜻의 숫자는 값에 비례한다(막힘 저항·양정·효율 감소·온도 상승 모두 선형). 화면이 현재 값으로 환산해 보인다."""
-        if p.name not in ("strainer_blockage", "impeller_wear", "suction_temperature_rise"):
+        if p.name not in ("strainer_blockage", "impeller_wear", "suction_temperature_rise", "valve_leak"):
             return p
         a = self.adapters[p.circuit]
         case = a.case
-        if p.name == "suction_temperature_rise":
+        if p.name == "impeller_wear" and isinstance(a, CompressorAdapter):
+            text = f"1 = 헤드 −{case.max_fouling_head_loss * 100:.3g} %·효율 −{case.max_fouling_efficiency_loss * 100:.3g} %"
+            label = p.label
+        elif p.name == "suction_temperature_rise":
             text = f"1 = 흡입 유체 온도 +{case.max_temperature_rise_k:g} K"
             label = p.label.split("(")[0]
         elif p.name == "impeller_wear":
@@ -295,6 +300,24 @@ class PlantCalc:
                 out += [Param(f"{d}/speed_ratio", d, cid, "speed_ratio", "ratio", 1.0, *SPEED_RANGE, "physics", "회전수 비"),
                         Param(f"{d}/strainer_blockage", d, cid, "strainer_blockage", "fraction", 0.0, 0.0, 1.0, "physics", "흡입 스트레이너 막힘"),
                         Param(f"{d}/impeller_wear", d, cid, "impeller_wear", "fraction", 0.0, 0.0, 1.0, "physics", "임펠러 마모")]
+            elif isinstance(a, CompressorAdapter):
+                e, case = a.primary, a.case
+                unit, pa = self._pressure_unit(a.keys["suction_pressure"])
+                gauge = (case.source_abs_pa - case.atmospheric_pa) / pa
+                out.append(Param(f"{cid}/suction_pressure", cid, cid, "suction_pressure", unit, gauge,
+                                 gauge - abs(gauge) * BOUNDARY_SPAN, gauge + abs(gauge) * BOUNDARY_SPAN, "physics", "흡입 경계압"))
+                out.append(Param(f"{e}/strainer_blockage", e, cid, "strainer_blockage", "fraction", 0.0, 0.0, 1.0, "physics",
+                                 "흡입 제한(필터·스트레이너)"))
+                if case.kind == "centrifugal":
+                    out.append(Param(f"{e}/impeller_wear", e, cid, "impeller_wear", "fraction", 0.0, 0.0, 1.0, "physics", "임펠러 오염"))
+                else:
+                    out.append(Param(f"{e}/valve_leak", e, cid, "valve_leak", "fraction", 0.0, 0.0, 1.0, "physics", "1단 밸브 누설"))
+                out.append(Param(f"{e}/suction_temperature_rise", e, cid, "suction_temperature_rise", "fraction", 0.0, 0.0, 1.0,
+                                 "physics", f"흡입 기체 온도 상승(1 = +{case.max_temperature_rise_k:g} K)"))
+                top = next((d for d in reversed(a.chain) if d in a.speed_keys), None)
+                if top is not None:     # 축 사슬 맨 위 구동기 회전수: 회로 회전수 비로 들어간다
+                    out.append(Param(f"{top}/speed_ratio", top, cid, "speed_ratio", "ratio", 1.0, *DRIVER_SPEED_RANGE, "physics",
+                                     "구동기 회전수 비"))
             else:
                 e, case = a.primary, a.case
                 out.append(Param(f"{e}/speed_ratio", e, cid, "speed_ratio", "ratio", 1.0, *SPEED_RANGE, "physics", "회전수 비"))
@@ -336,7 +359,9 @@ class PlantCalc:
     def _wear_cap(self, p: Param) -> float:
         a = self.adapters[p.circuit]
         case = a.case
-        if isinstance(a, PhysicsAdapter):
+        if isinstance(a, CompressorAdapter):
+            losses = [case.max_fouling_head_loss, case.max_fouling_efficiency_loss]
+        elif isinstance(a, PhysicsAdapter):
             losses = ([case.max_booster_head_loss, case.max_booster_efficiency_loss] if p.owner == a.downstream
                       else [case.max_impeller_head_loss, case.max_impeller_efficiency_loss])
         else:
@@ -396,7 +421,7 @@ class PlantCalc:
 
     def _inputs_for(self, p: Param, value: float) -> _Inputs:
         x = _Inputs()
-        if p.name in ("strainer_blockage", "impeller_wear", "suction_temperature_rise"):
+        if p.name in ("strainer_blockage", "impeller_wear", "suction_temperature_rise", "valve_leak"):
             x.amounts[(p.owner, p.name)] = value
         else:
             x.values[p.id] = value
@@ -406,7 +431,28 @@ class PlantCalc:
     def _centers(self, cid: str, x: _Inputs) -> tuple[dict[TagKey, float | None], dict]:
         a = self.adapters[cid]
         with collapse_extrapolation():
+            if isinstance(a, CompressorAdapter):
+                return self._compressor(a, x)
             return self._coupled(a, x) if isinstance(a, PhysicsAdapter) else self._single(a, x)
+
+    def _compressor(self, a: CompressorAdapter, x: _Inputs) -> tuple[dict[TagKey, float | None], dict]:
+        """압축기 회로(D14a). 회전수 비는 축 사슬 구동기 원인 값(·구동기 회전수 고장)의 곱이다."""
+        e, cid, case = a.primary, a.circuit_id, a.case
+        amt = lambda n: x.amounts.get((e, n), 0.0)      # noqa: E731
+        speed = math.prod(x.values.get(f"{d}/speed_ratio", 1.0) for d in a.chain)
+        source = None
+        if f"{cid}/suction_pressure" in x.values:
+            unit, pa = self._pressure_unit(a.keys["suction_pressure"])
+            source = case.atmospheric_pa + x.values[f"{cid}/suction_pressure"] * pa
+        try:
+            r = a.solve(amt("strainer_blockage"), amt("impeller_wear"), amt("suction_temperature_rise"), amt("valve_leak"), speed, source)
+        except ValueError as exc:
+            raise CalcError("no_solution", f"{e}: 압축기 운전점 해가 없습니다: {exc}", reason="no_solution") from exc
+        flow = r.mass_flow_kg_s / case.gas.normal_density * 3600
+        return a.sensor_centers(r), {"circuit_id": cid, "mass_residual_kg_s": 0.0, "pressure_residual_pa": abs(r.pressure_residual_pa),
+                                     "energy_residual_w": 0.0, "total_flow_m3_h": flow,
+                                     "units": [{"equip_id": e, "status": "running", "flow_nm3_h": flow,
+                                                **_machine(None, r.shaft_w), "surge_margin": r.surge_margin}]}
 
     def _coupled(self, a: PhysicsAdapter, x: _Inputs) -> tuple[dict[TagKey, float | None], dict]:
         case, cid = a.case, a.circuit_of(a.primary)
@@ -454,7 +500,8 @@ class PlantCalc:
         if booster is not None and booster.booster is not None and booster.booster.npsh is not None \
                 and (product.booster_head_loss or 0) >= booster.booster.npsh.max_head_loss:
             collapse.append(a.downstream)
-        return self._coupled_centers(a, r, point.valve_openings.get(case.control_valve, 1.0)), {
+        wear = {e: amt(e, "impeller_wear") for e in (a.primary, a.second, a.downstream)}
+        return self._coupled_centers(a, r, point.valve_openings.get(case.control_valve, 1.0), wear), {
             **({"_collapse": collapse} if collapse else {}), **({"_control": control} if control else {}),
             **({"_drum": {"equip_id": a.downstream, "state": product.drum_state, "opening": product.level_valve_opening}}
                if product.drum_state not in (None, "steady") else {}),
@@ -470,7 +517,8 @@ class PlantCalc:
                                      product.booster_shaft_w, product.booster_npsh_margin)}]
                         if product.booster_shaft_w is not None and product.booster_discharge_abs_pa is not None else [])}
 
-    def _coupled_centers(self, a: PhysicsAdapter, r: StationResult, opening: float | None = None) -> dict[TagKey, float | None]:
+    def _coupled_centers(self, a: PhysicsAdapter, r: StationResult, opening: float | None = None,
+                         wear: dict[str, float] | None = None) -> dict[TagKey, float | None]:
         """PhysicsAdapter.sensor_centers 와 같은 환산. 정지 펌프도 다루려고 StationResult 를 직접 읽는다.
         전류는 정상 축동력 비(엔진과 같은 정의). 체절 운전(dead_headed)은 엔진이 축동력을 계산하지 않아 None."""
         normal = self._ref_station[a.primary]
@@ -496,6 +544,7 @@ class PlantCalc:
         out.update(drive_centers(d, product.booster_speed_rpm, opening))
         out.update(redundant_centers(a.keys.values(), out))
         out.update(header_centers(a.keys.values(), r.flow_m3_s))
+        out.update(a.mech_centers(r.units, normal.units, product, ref_product, wear or {}))      # 진동·베어링 (D14b)
         return out
 
     def _split_sources(self) -> dict[str, str]:
@@ -546,6 +595,7 @@ class PlantCalc:
             r = case.solve_point(strainer, temp)
         except ValueError as exc:
             raise _solve_error(exc) from exc
+        r = replace(r, wear=amt("impeller_wear"), speed_ratio=case.machine.ratio)       # 진동·베어링 모델 입력 (D14b)
         # 증기압 이하(NPSHa ≤ 0)는 값을 내지 않는다. 양정 감소가 검증 상한을 넘으면 붕괴 외삽으로 표시한다.
         if case.npsh is not None and r.npsha_m <= 0:
             raise CalcError("no_solution", f"흡입압이 증기압 이하입니다: NPSHa {r.npsha_m:.2f} m", reason="cavitation_range")
@@ -912,6 +962,12 @@ class PlantCalc:
                     amount = sum(a.z for a in tp.applied if a.stage in included)
                     if not amount:
                         continue
+                    if name == DRIVER_SPEED:        # 축 구동기 회전수 고장(OP-LOAD-CHANGE 등) → 압축기 회로 회전수 비
+                        if (eid, "speed_ratio") in touched:
+                            raise CalcError("conflict", f"{eid}: 회전수 원인 값과 회전수를 바꾸는 고장 {mid} 를 함께 쓸 수 없습니다.",
+                                            equip_id=eid, parameter="speed_ratio")
+                        circuits[cid].values[f"{eid}/speed_ratio"] = self.adapters[cid].speed_ratio(eid, amount)
+                        continue
                     if name == "discharge_valve_restriction":
                         if (eid, "discharge_valve_opening") in touched:
                             raise CalcError("conflict", f"{eid}: 토출 차단밸브 개도를 {touched[(eid, 'discharge_valve_opening')]} 과 "
@@ -1121,7 +1177,8 @@ class PlantCalc:
                     mark(k, "체절(dead-headed) 운전은 엔진이 축동력을 계산하지 않아 전류를 내지 않습니다.")
                     continue
                 values[k] = self.control[k][0] + (c - self._normal_centers[self.circuit_of[k[0]]][k]) + sg * fx.get(k, 0.0)
-                basis[k] = "empirical" if k in split else "physics"
+                # 진동·베어링(D14b)은 반경험 물리식이라 따로 표시한다(AI 는 넓은 허용 오차로 맞춘다)
+                basis[k] = "empirical" if k in split else "physics_mech" if k in self.mech_keys else "physics"
                 if k in split:
                     notes[k] = "고정 분배 대용모델: 상류 유량비를 따르는 유량에서 펌프 곡선으로 계산한 값입니다."
             else:

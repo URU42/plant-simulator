@@ -349,9 +349,7 @@ fault_modes:
         at_sec: 0
         damage: true
         hydraulic: [{parameter: impeller_wear, amount: 1, rise_sec: 300}]
-        effects:
-          - {signal: vibration, shape: ramp, z: 5, rise_sec: 300}
-          - {signal: bearing_temp, shape: ramp, z: 3, lag_sec: 30, rise_sec: 300}
+        # 진동 +5σ·베어링 +3σ(마모 1)는 D14b 진동·베어링 모델(simulator/physics/mechanical.py)이 회로 해에서 낸다(2026-11-28)
 
   # CDU 결합 회로 제품 분기 제어밸브 전용 (2026-11-24 D2-A: 다른 공장에는 밸브 설비·태그가 없어 적용하지 않는다)
   - id: PM-DISCHARGE-VALVE-RESTRICTION
@@ -512,6 +510,7 @@ fault_modes:
         name: 밸브 누설 시작
         at_sec: 0
         damage: true
+        hydraulic: [{parameter: valve_leak, amount: 0.5, rise_sec: 1200}]   # D14a 물리 회로: 유량·단간압·온도는 회로 해가 정한다
         effects:
           - { signal: discharge_temp, shape: ramp, to_limit: warn_hi, z: 8, rise_sec: 1200 }
           - { signal: flow, shape: ramp, z: -5, rise_sec: 1200 }
@@ -527,6 +526,7 @@ fault_modes:
         name: 재압축 손실 심화
         at_sec: 1200
         damage: true
+        hydraulic: [{parameter: valve_leak, amount: 0.5, rise_sec: 1200}]
         effects:
           - { signal: discharge_temp, shape: ramp, to_limit: alarm_hi, margin: 0.05, z: 15, rise_sec: 1200 }
           - { signal: flow, shape: ramp, to_limit: warn_lo, margin: 0.05, z: -10, rise_sec: 1200 }
@@ -584,6 +584,38 @@ fault_modes:
         S4: { setpoint: trip, nelson: [1, 2], ml_plant: high }
       alarms:
         - { equip: self, count: 1, opens_in: S1, upgrades_in: S2, trips_in: S4 }
+
+  # D14a 원심 압축기·블로어 물리 회로 전용 (2026-11-28, synthetic). 정적 계산과 트윈이 같은 압축기 회로 해를 쓴다.
+  # 효과 크기는 원인 값 1 = 검증 최대(유량 20 % 감소, scripts/calibrate_compressors.py)이며 현장 자료가 아니다.
+  - id: CC-FOULING
+    name: 압축기 임펠러 오염
+    equip_ids: [C-1401, C-2301, C-3101, C-4101, B-1201]
+    physics_only: true
+    unobserved: [폴리트로프 효율 성능 시험, 임펠러 퇴적물 육안 점검]
+    label: {kind: 공정·기계 이상, cause: 임펠러·유로 퇴적으로 헤드와 효율 감소 (합성), action: 운전 중 세정(가능 시) 또는 정지 후 임펠러 세척·점검}
+    stages:
+      - id: S1
+        name: 임펠러 오염 진행
+        at_sec: 0
+        damage: true
+        hydraulic: [{parameter: impeller_wear, amount: 1, rise_sec: 1800}]
+        # 진동 +3σ·베어링 +2σ(오염 1)는 D14b 진동·베어링 모델이 회로 해에서 낸다
+
+  - id: CC-SUCTION-RESTRICTION
+    name: 압축기 흡입 제한 (흡입 필터·스트레이너 막힘)
+    equip_ids: [C-1401, C-2301, C-3101, C-4101, B-1201]
+    physics_only: true
+    unobserved: [흡입 필터 차압]
+    label:
+      kind: 공정·기계 이상
+      cause: 흡입 필터·스트레이너 막힘으로 흡입압 저하와 압력비 증가 (합성)
+      action: 흡입 필터 차압 확인 후 필터 교체·청소
+    stages:
+      - id: S1
+        name: 흡입 저항 증가
+        at_sec: 0
+        damage: true
+        hydraulic: [{parameter: strainer_blockage, amount: 1, rise_sec: 900}]
 
   - id: GB-LUBE-WEAR
     name: 기어박스 윤활 불량·치면 마모

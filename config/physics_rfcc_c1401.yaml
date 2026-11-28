@@ -1,0 +1,36 @@
+# synthetic assumption: C-1401 압축기 물리 회로(D14a). scripts/calibrate_compressors.py 로 생성.
+# 물성·곡선·저항·검증 최대 크기는 합성 설계 선택이며 현장 자료가 아니다. 정상 해는 마스터 운전점 μ 를 재현한다.
+#   basis: 마스터 정상 운전점 역산, synthetic assumption
+#   heat_capacity_ratio_back_calculated: 1.10551
+#   polytropic_efficiency: 0.8
+#   head_j_kg: 175770
+#   system: fixed_outlet
+compressor:
+  plant_id: PL-RFCC
+  unit_id: UNIT-RFCC-05
+  equip_id: C-1401
+  provenance: synthetic assumption
+  driver: T-1401
+  atmospheric_pa: 101325.0
+  gas:
+    molar_mass_kg_kmol: 30.0
+    heat_capacity_ratio: 1.1055139760755792
+    compressibility: 1.0
+  source_abs_pa: 221335.0
+  suction_temp_k: 314.15844999999996
+  speed_rpm: 8197.837599999999
+  max_temperature_rise_k: 15.0
+  kind: centrifugal
+  outlet_abs_pa: 945549.5
+  discharge_coeff: 20857.528991295727
+  curve:
+    reference_speed_rpm: 8197.837599999999
+    shutoff_head_j_kg: 202135.49435373355
+    rated_head_j_kg: 175769.9950902031
+    rated_flow_m3_s: 6.131084310168883
+    rated_efficiency: 0.8
+    efficiency_curvature: 0.5
+    surge_flow_m3_s: 4.291759017118218
+  max_inlet_coeff: 448.04965696504144
+  max_fouling_head_loss: 0.09681263628270811
+  max_fouling_efficiency_loss: 0.05808758176962486

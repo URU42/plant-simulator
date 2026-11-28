@@ -1,0 +1,35 @@
+# synthetic assumption: C-4101 압축기 물리 회로(D14a). scripts/calibrate_compressors.py 로 생성.
+# 물성·곡선·저항·검증 최대 크기는 합성 설계 선택이며 현장 자료가 아니다. 정상 해는 마스터 운전점 μ 를 재현한다.
+#   basis: 마스터 정상 운전점 역산, synthetic assumption
+#   polytropic_efficiency: 0.366284
+#   head_j_kg: 40460.5
+#   system: loop
+compressor:
+  plant_id: PL-VRDS
+  unit_id: UNIT-VRDS-03
+  equip_id: C-4101
+  provenance: synthetic assumption
+  driver: GB-4101
+  atmospheric_pa: 101325.0
+  gas:
+    molar_mass_kg_kmol: 6.0
+    heat_capacity_ratio: 1.38
+    compressibility: 1.0
+  source_abs_pa: 14938325.0
+  suction_temp_k: 318.45
+  speed_rpm: 9203.6
+  max_temperature_rise_k: 15.0
+  kind: centrifugal
+  outlet_abs_pa: 15076825.0
+  discharge_coeff: 445561.4917162677
+  curve:
+    reference_speed_rpm: 9203.6
+    shutoff_head_j_kg: 46529.54782739993
+    rated_head_j_kg: 40460.47637165212
+    rated_flow_m3_s: 0.29065826153975133
+    rated_efficiency: 0.36628407966611165
+    efficiency_curvature: 0.5
+    surge_flow_m3_s: 0.20346078307782592
+  max_inlet_coeff: 244244.42815381434
+  max_fouling_head_loss: 0.3411141880191335
+  max_fouling_efficiency_loss: 0.2046685128114801

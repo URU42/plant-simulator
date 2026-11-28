@@ -77,7 +77,7 @@ def test_normal_operating_point_matches_master(cdu):
     plant, _, physics, _ = cdu
     control = plant.control_by_key()
     normal = physics.sensor_centers(physics.state(EPOCH, physics.parameter_plans([])))
-    assert set(normal) == physics.tag_keys
+    assert set(normal) == physics.tag_keys | physics.mech_keys        # 진동·베어링(D14b)도 회로 해에서 중심값을 낸다
     for tag, value in normal.items():
         mean, sigma = control[tag]
         assert abs(value - mean) < 0.01 * sigma + 2e-3, tag

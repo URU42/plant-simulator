@@ -18,6 +18,7 @@ from simulator.physics.__main__ import NetworkCase
 from simulator.physics.network import NetworkResult, OperatingPoint, VirtualID
 from simulator.physics.pump import Positive
 from simulator.physics_noise import Disturbance, loadings
+from simulator.physics import mechanical
 from simulator.physics.station import Station, StationResult, Unit, UnitResult, UnitState
 
 Fraction = Annotated[float, Field(gt=0, lt=1)]
@@ -38,6 +39,7 @@ class CoupledResult(NetworkResult):
     energy_residual_w: float
     units: list[UnitResult]
     control_valve_opening: float | None = None   # 회로 제어밸브 개도(0~1). 개도 계측용 (2026-11-27)
+    wear: dict[str, float] = {}      # 설비별 마모 크기(0~1). 진동·베어링 모델 입력 (D14b)
 
 
 class CoupledCase(NetworkCase):
@@ -199,6 +201,7 @@ class PhysicsAdapter:
             raise ValueError("후속 펌프와 제어밸브는 선택한 제품 분기에 있어야 합니다.")
 
         self.keys: dict[str, dict[str, TagKey]] = {}
+        self.machines: dict[str, mechanical.Machine] = {}
         self.pressure_pa: dict[TagKey, float] = {}
         for eid, role in self.roles.items():
             wanted = REQUIRED[role] + OPTIONAL[role]
@@ -208,10 +211,12 @@ class PhysicsAdapter:
                     or len(tags) != sum(t.signal in wanted for t in equipment[eid].tags):
                 raise ValueError(f"{eid}: 물리 계측 신호({', '.join(REQUIRED[role])})와 단위가 마스터와 일치해야 합니다.")
             self.keys[eid] = {s: (eid, t.tag_id) for s, t in tags.items()}
+            self.machines[eid] = mechanical.machine(equipment[eid], "pump")
             for s, t in tags.items():
                 if s.endswith("_pressure"):
                     self.pressure_pa[(eid, t.tag_id)] = PRESSURE_PA[t.unit]
         self.tag_keys = {key for keys in self.keys.values() for key in keys.values()}
+        self.mech_keys = {key for m in self.machines.values() for key in m.keys}    # 진동·베어링 (D14b): 중심값만 물리, 경험 효과는 위에 얹힌다
         self._solve_cached = lru_cache(maxsize=512)(self._solve)
 
     def _check_path(self, path: list[str], equipment: set[str]) -> None:
@@ -276,7 +281,23 @@ class PhysicsAdapter:
         return self._solve_cached(*amounts, *(0.0,) * (AMOUNTS - len(amounts)))
 
     def _solve(self, *amounts: float) -> CoupledResult:
-        return self.case.solve(*amounts)
+        r = self.case.solve(*amounts)
+        return r.model_copy(update={"wear": {self.primary: amounts[1], self.downstream: amounts[4], self.second: amounts[6]}})
+
+    def mech_centers(self, units, ref_units, product, ref_product, wear: dict[str, float]) -> dict[TagKey, float]:
+        """진동·베어링 온도 (D14b, simulator.physics.mechanical). 입력 펌프는 UnitResult, 후속 펌프는 제품 분기 결과에서 읽는다."""
+        out: dict[TagKey, float] = {}
+        ratio = lambda a, b: (a or 0.0) / b if b else 1.0      # noqa: E731
+        for u, u0 in zip(units, ref_units):
+            run = u.status not in ("stopped", "pass", "bypass")
+            speed = ratio(u.speed_rpm, u0.speed_rpm) if run else 0.0
+            out.update(mechanical.centers(self.machines[u.unit_id], self.control, speed, ratio(u.flow_m3_s, u0.flow_m3_s),
+                                          ratio(u.shaft_w, u0.shaft_w) if u.shaft_w is not None else 1.0, wear.get(u.unit_id, 0.0)))
+        out.update(mechanical.centers(self.machines[self.downstream], self.control,
+                                      ratio(product.booster_speed_rpm, ref_product.booster_speed_rpm),
+                                      ratio(_outflow(product), _outflow(ref_product)),
+                                      ratio(product.booster_shaft_w, ref_product.booster_shaft_w), wear.get(self.downstream, 0.0)))
+        return out
 
     def _gauge(self, key: TagKey, abs_pa: float) -> float:
         return (abs_pa - self.case.atmospheric_pa) / self.pressure_pa[key]
@@ -309,6 +330,7 @@ class PhysicsAdapter:
             centers[downstream["current"]] = (self.control[downstream["current"]][0]
                                               * product.booster_shaft_w / ref_product.booster_shaft_w)
         centers.update(booster_strainer_centers(self, downstream, product))
+        centers.update(self.mech_centers(state.units, normal.units, product, ref_product, state.wear))
         return centers
 
 
@@ -385,7 +407,11 @@ class PhysicsBundle:
         for name in files:
             file = path.parent / name
             data = load_yaml(file)
-            self.adapters.append(SingleAdapter(plant, file) if "machine" in data else PhysicsAdapter(plant, file))
+            if "compressor" in data:        # D14a 압축기 회로 (simulator.physics_compressor)
+                from simulator.physics_compressor import CompressorAdapter
+                self.adapters.append(CompressorAdapter(plant, file))
+            else:
+                self.adapters.append(SingleAdapter(plant, file) if "machine" in data else PhysicsAdapter(plant, file))
         # 정상 흔들림의 원인 변동 (PU-D5a). 없으면 태그별 잡음 그대로
         spec = bundle.get("disturbance")
         coupled = next((a for a in self.adapters if isinstance(a, PhysicsAdapter)), None)
@@ -401,6 +427,7 @@ class PhysicsBundle:
                 self.roles[eid] = role
                 self._owner[eid] = adapter
         self.tag_keys = {key for adapter in self.adapters for key in adapter.tag_keys}
+        self.mech_keys = {key for adapter in self.adapters for key in getattr(adapter, "mech_keys", set())}
         coupled = next((a for a in self.adapters if isinstance(a, PhysicsAdapter)), self.adapters[0])
         # 기존 호출부(정답 장부·목록) 호환: 첫 결합 회로의 입력·후속 설비와 설정
         self.primary = coupled.primary
@@ -438,6 +465,11 @@ class PhysicsBundle:
             return {key: tp for key, tp in full.items() if key not in owner.tag_keys} | applied
         result = owner.tag_plan(mode, equip_id) if owner else plan(self.plant, mode, equip_id, self.control)
         own = owner.tag_keys if owner else set()
+        if owner is not None and not self.physical_parameters(mode, equip_id) and getattr(owner, "overlay_unmapped", False):
+            # 압축기 회로(D14a): 매핑하지 않은 모드(서지 맥동·저유량 같은 경험 모드)는 회로 해 위에 경험 효과를 그대로 얹는다.
+            # 회로에 넣기 전과 같은 신호를 유지하려는 것이다. 다른 회로의 물리 태그에는 얹지 않는다.
+            return {key: tp for key, tp in plan(self.plant, mode, equip_id, self.control).items()
+                    if tp.via != "process" and (key not in self.tag_keys or key in owner.tag_keys)}
         if owner is not None and not self.physical_parameters(mode, equip_id):
             # 명시 매핑에 없는 모드: 회로 물리 파라미터를 쓰지 않는 경험 신호 계획(물리 태그 제외)으로 낮춘다.
             result = {key: tp for key, tp in plan(self.plant, mode, equip_id, self.control).items() if key not in self.tag_keys}

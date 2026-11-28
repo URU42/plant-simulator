@@ -13,7 +13,7 @@ D0 CDU 확장(2026-11-24)의 P-8303A(상압탑 하부 펌프, NPSH·캐비테이
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import exp, isfinite, pi, sqrt
 from pathlib import Path
@@ -23,7 +23,7 @@ from pydantic import Field, model_validator
 
 from common.config_models import ConfigError, PlantConfig, StrictModel, TagKey, load_yaml
 from simulator.fault import FaultEvent, FaultMode, HydraulicParameter, TagPlan, event_tag_effect, hydraulic_plan, plan
-from simulator.physics import KGF_CM2_PA
+from simulator.physics import KGF_CM2_PA, mechanical
 from simulator.physics.npsh import Npsh  # noqa: F401  (D0 위치에서 공용 모듈로 이동)
 from simulator.physics.pipe import Pipe
 from simulator.physics.pump import GRAVITY_M_S2, Positive
@@ -102,7 +102,7 @@ class SingleCase(StrictModel):
 
     def solve(self, clog: float = 0.0, wear: float = 0.0, temp_rise: float = 0.0) -> "SingleResult":
         case, strainer, temp = self.scenario(clog, wear, temp_rise)
-        return case.solve_point(strainer, temp)
+        return replace(case.solve_point(strainer, temp), wear=wear, speed_ratio=case.machine.ratio)
 
     # --- 운전점 -------------------------------------------------------------------
     def _at(self, q: float, strainer: float, temp: float) -> tuple[float, float, float, float, float, float]:
@@ -175,6 +175,8 @@ class SingleResult:
     head_loss: float
     pressure_residual_pa: float
     energy_residual_w: float
+    wear: float = 0.0               # 마모 크기(진동·베어링 모델 입력, D14b)
+    speed_ratio: float = 1.0        # 기준 회전수 대비
 
 
 SIGNALS = ("suction_pressure", "discharge_pressure", "differential_pressure", "flow", "current")
@@ -245,6 +247,8 @@ class SingleAdapter:
         self.parameters: frozenset[HydraulicParameter] = frozenset(
             {"strainer_blockage", "impeller_wear"} | ({"suction_temperature_rise"} if case.npsh else set()))
         self._solve_cached = lru_cache(maxsize=512)(lambda c, w, t: self.case.solve(c, w, t))
+        self.machine = mechanical.machine(equipment[case.equip_id], case.kind)
+        self.mech_keys = self.machine.keys        # 진동·베어링 (D14b): 중심값만 물리, 경험 효과는 위에 얹힌다
 
     def circuit_of(self, equip_id: str) -> str | None:
         return self.circuit_id if equip_id in self.roles else None
@@ -305,4 +309,6 @@ class SingleAdapter:
                 out[key] = state.flow_m3_s * 3600 * factor
             else:
                 out[key] = self.control[key][0] * state.shaft_w / normal.shaft_w
+        out.update(mechanical.centers(self.machine, self.control, state.speed_ratio / normal.speed_ratio,
+                                      state.flow_m3_s / normal.flow_m3_s, state.shaft_w / normal.shaft_w, state.wear))
         return out

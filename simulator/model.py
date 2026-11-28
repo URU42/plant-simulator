@@ -231,10 +231,11 @@ class PlantGenerator:
         events = self.source.external(s0 - MAX_RECOVERY_SEC, s1)
         active = self._active(events)
         centers: dict[TagKey, dict[int, float]] = {}
-        if self.physics is not None and self.physics.tag_keys.intersection(t.key for t in self.tags):
+        physical = (self.physics.tag_keys | getattr(self.physics, "mech_keys", set())) if self.physics is not None else set()
+        if physical.intersection(t.key for t in self.tags):
             plans = self.physics.parameter_plans(events)
             normal = self.physics.sensor_centers(self.physics.state(s0, self.physics.parameter_plans([])))
-            centers = {key: {} for key in self.physics.tag_keys}
+            centers = {key: {} for key in physical}
             for ep in epochs:
                 states = self.physics.state(ep, plans)
                 for key, center in self.physics.sensor_centers(states).items():

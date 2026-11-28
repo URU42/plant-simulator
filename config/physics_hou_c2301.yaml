@@ -1,0 +1,35 @@
+# synthetic assumption: C-2301 압축기 물리 회로(D14a). scripts/calibrate_compressors.py 로 생성.
+# 물성·곡선·저항·검증 최대 크기는 합성 설계 선택이며 현장 자료가 아니다. 정상 해는 마스터 운전점 μ 를 재현한다.
+#   basis: 마스터 정상 운전점 역산, synthetic assumption
+#   polytropic_efficiency: 0.413706
+#   head_j_kg: 47916.1
+#   system: loop
+compressor:
+  plant_id: PL-HOU
+  unit_id: UNIT-HOU-03
+  equip_id: C-2301
+  provenance: synthetic assumption
+  driver: GB-2301
+  atmospheric_pa: 101325.0
+  gas:
+    molar_mass_kg_kmol: 6.0
+    heat_capacity_ratio: 1.38
+    compressibility: 1.0
+  source_abs_pa: 12636185.03
+  suction_temp_k: 327.08
+  speed_rpm: 5285.1
+  max_temperature_rise_k: 15.0
+  kind: centrifugal
+  outlet_abs_pa: 12772105.199
+  discharge_coeff: 81188.52744439329
+  curve:
+    reference_speed_rpm: 5285.1
+    shutoff_head_j_kg: 55103.47739066397
+    rated_head_j_kg: 47916.06729622954
+    rated_flow_m3_s: 0.7478161719361441
+    rated_efficiency: 0.41370594567240726
+    efficiency_curvature: 0.5
+    surge_flow_m3_s: 0.5234713203553009
+  max_inlet_coeff: 43022.32437894889
+  max_fouling_head_loss: 0.33773285515808893
+  max_fouling_efficiency_loss: 0.20263971309485335
