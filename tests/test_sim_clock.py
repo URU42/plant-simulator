@@ -2,7 +2,9 @@
 import asyncio
 import time
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
+from common import sim_clock
 from common.sim_clock import KST, SimClock, align_down, floor_to_interval
 
 
@@ -21,14 +23,23 @@ async def test_backfill_clock_never_sleeps():
     assert clock.now() == start + timedelta(days=30)
 
 
-async def test_accelerated_clock_runs_speed_times_faster():
+async def test_accelerated_clock_runs_speed_times_faster(monkeypatch):
     start = datetime(2026, 11, 8, tzinfo=KST)
+    elapsed = 0.0
+    requested = []
+
+    async def sleep(seconds: float) -> None:
+        nonlocal elapsed
+        requested.append(seconds)
+        # 이벤트 루프가 요청 시각보다 25ms 늦게 재개되는 경우를 포함한다.
+        elapsed += seconds + 0.025
+
+    monkeypatch.setattr(sim_clock, "time", SimpleNamespace(monotonic=lambda: elapsed))
+    monkeypatch.setattr(sim_clock, "asyncio", SimpleNamespace(sleep=sleep))
     clock = SimClock.accelerated(start, speed=600)
-    t0 = time.monotonic()
-    await clock.sleep_until(start + timedelta(seconds=60))   # 60초 시뮬레이터 시간 = 0.1초 실제 시간
-    elapsed = time.monotonic() - t0
-    assert 0.08 <= elapsed < 0.5
-    assert abs((clock.now() - (start + timedelta(seconds=60))).total_seconds()) < 0.5 * 600 / 60
+    await clock.sleep_until(start + timedelta(seconds=60))
+    assert requested == [0.1]
+    assert clock.now() == start + timedelta(seconds=75)
 
 
 async def test_live_clock_tracks_wall_time():
