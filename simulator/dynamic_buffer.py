@@ -111,7 +111,7 @@ class BufferModel:
                            full_open_k=r_valve0 * 2 * (area * cfg.valve.normal_opening) ** 2 / self.rho)
         q, _ = self.outflow(v.setpoint_m, cfg.valve.normal_opening)
         if not math.isclose(q, self.q0, rel_tol=1e-9):
-            raise ValueError(f"정상 액위·개도의 P-8401A 유량 {q * 3600:.4f} m3/h 가 등가회로 정상점 {self.q0 * 3600:.4f} 과 다릅니다.")
+            raise ValueError(f"정상 액위·개도의 {cfg.target} 유량 {q * 3600:.4f} m3/h 가 등가회로 정상점 {self.q0 * 3600:.4f} 과 다릅니다.")
         keys = a.keys[cfg.target]
         self.keys = {s: keys[s] for s in ("flow", "discharge_pressure", "redundant_discharge_pressure", "current") if s in keys}
         self.centers0 = calc._normal_centers[cfg.circuit]
@@ -124,7 +124,7 @@ class BufferModel:
         return self.p_top + self.rho * GRAVITY_M_S2 * (level + self.cfg.vessel.nozzle_elevation_m)
 
     def outflow(self, level: float, opening: float) -> tuple[float, dict]:
-        """액위·개도 → (P-8401A 유량 m3/s, 상태). 기존 후속 펌프 식(DemandSide.boost)으로 푼다."""
+        """액위·개도 → (후속 펌프 유량 m3/s, 상태). 기존 후속 펌프 식(DemandSide.boost)으로 푼다."""
         p = self.suction(level)
         b = self.branch.booster
         r = self.r_pipe + self.valve.resistance(self.rho, opening)
@@ -135,7 +135,7 @@ class BufferModel:
 
         hi = math.sqrt(b.pump.shutoff_at(b.speed_rpm) / b.pump.curvature)
         if excess(0.0) <= 0:
-            raise CalcError("no_solution", "P-8401A 체절 양정이 출구 경계를 넘지 못합니다.", reason="no_solution")
+            raise CalcError("no_solution", f"{self.cfg.target} 체절 양정이 출구 경계를 넘지 못합니다.", reason="no_solution")
         lo = 0.0
         for _ in range(80):
             mid = (lo + hi) / 2
@@ -148,7 +148,7 @@ class BufferModel:
         if b.npsh is not None:
             _, npsha, _, _, cav = b.npsh.evaluate(q, p, self.rho, b.speed_rpm / b.pump.reference_speed_rpm, b.pump.rated_flow_m3_s)
             if npsha <= 0 or cav >= b.npsh.max_head_loss:
-                raise CalcError("no_solution", f"P-8401A 캐비테이션 모델 유효 범위 밖(NPSHa {npsha:.2f} m)", reason="cavitation_range")
+                raise CalcError("no_solution", f"{self.cfg.target} 캐비테이션 모델 유효 범위 밖(NPSHa {npsha:.2f} m)", reason="cavitation_range")
         eta = b.pump.efficiency * (1 - (b.npsh.efficiency_coupling if b.npsh else 0.0) * loss)
         return q, {"suction_abs_pa": p, "discharge_abs_pa": p + dp, "shaft_w": q * dp / eta}
 
@@ -169,9 +169,9 @@ class BufferModel:
     def describe(self) -> dict:
         v, c = self.cfg.vessel, self.cfg.control
         hold = v.area_m2 * v.setpoint_m
-        return {"provenance": self.cfg.provenance, "model": "synthetic product-side buffer (not a distillation column model)",
+        return {"provenance": self.cfg.provenance, "model": "synthetic product-side buffer (not a separation column model)",
                 "node": self.cfg.node, "feeds": self.cfg.feeds, "target": self.cfg.target, "alpha": self.alpha,
-                "alpha_basis": "정상 P-8401A 유량 / 정상 입력 펌프 합계 유량",
+                "alpha_basis": f"정상 {self.cfg.target} 유량 / 정상 입력 유량(병렬 합계·직렬 한 줄)",
                 "normal_feed_m3_h": self.qfeed0 * 3600, "normal_out_m3_h": self.q0 * 3600,
                 "vessel": v.model_dump(), "normal_holdup_m3": hold, "residence_time_min": hold / (self.q0 * 3600) * 60,
                 "top_abs_pa": self.p_top, "level_to_suction": "흡입 절대압 = 상부압 + ρg(액위 + 노즐 높이차)",
@@ -222,7 +222,7 @@ class BufferModel:
         return self._run(static, duration, sample)
 
     def _check_scope(self, changes: dict, i: int) -> None:
-        """후속 펌프(P-8401A)와 그 태그를 직접 바꾸는 변경은 이 대용모델이 계산하지 않는다(정적 계산에서만 지원)."""
+        """후속 펌프(target)와 그 태그를 직접 바꾸는 변경은 이 대용모델이 계산하지 않는다(정적 계산에서만 지원)."""
         if not isinstance(changes, dict):
             raise CalcError("input_error", f"timeline[{i}].changes 는 M1 변경 목록 객체여야 합니다.")
         t = self.cfg.target
@@ -283,7 +283,7 @@ class BufferModel:
             if (starved or over) and boundary != ("low" if starved else "high"):
                 boundary = "low" if starved else "high"
                 events.append({"t_sec": t, "kind": "boundary", "boundary": "low_level" if starved else "overflow",
-                               "text": "액위 하한: P-8401A 흡입 상실로 보고 유출을 유입까지 줄였습니다." if starved
+                               "text": f"액위 하한: {cfg.target} 흡입 상실로 보고 유출을 유입까지 줄였습니다." if starved
                                else "액위 상한: 넘친 양을 따로 적었습니다(실제로는 공급 차단·우회 필요)."})
             elif not (starved or over):
                 boundary = None
@@ -316,8 +316,8 @@ class BufferModel:
             "mode": "dynamic", "synthetic": True, "plant": self.calc.key, "plant_id": self.calc.plant.plant.plant_id,
             "model_version": self.version, "buffer": self.describe(),
             "assumptions": [
-                {"kind": "synthetic_buffer", "text": "AT 이후 경유 제품 측 합성 완충 용기다. 증류탑 물리·분리 계산이 아니며 액위는 관측 태그가 없다."},
-                {"kind": "fixed_split", "text": "제품 유입 = alpha × 입력 펌프 합계 유량(고정 분배). 공급 조성·온도에 따른 수율 변화는 계산하지 않는다."},
+                {"kind": "synthetic_buffer", "text": f"{cfg.node} 이후 제품 측 합성 완충 용기다. 분리탑 물리·분리 계산이 아니며 액위는 관측 태그가 없다."},
+                {"kind": "fixed_split", "text": "제품 유입 = alpha × 입력 유량(고정 분배). 공급 조성·온도에 따른 수율 변화는 계산하지 않는다."},
                 {"kind": "quasi_static_feed", "text": "입력 펌프 쪽(헤더·유량·전류)은 구간마다 정적 해로 즉시 바뀐다. 펌프 기동·정지 과도는 없다."},
                 {"kind": "static_distinct", "text": "이 결과는 시간 재생(mode=dynamic)이다. M1 정적 계산(즉시 등가 전파)과 섞지 않는다."},
             ],
@@ -328,7 +328,7 @@ class BufferModel:
 
 
 class DynamicRegistry:
-    """완충 설정이 있는 공장만 시간 재생을 지원한다(현재 CDU)."""
+    """완충 설정(config/dynamic_<공장>_buffer.yaml)이 있는 공장만 시간 재생을 지원한다(D14c 2026-11-29: 5개 공장)."""
 
     def __init__(self, registry, config: Path = ROOT / "config") -> None:
         self.models = {}
