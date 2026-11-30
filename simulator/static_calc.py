@@ -243,7 +243,7 @@ class PlantCalc:
         뜻의 숫자는 값에 비례한다(막힘 저항·양정·효율 감소·온도 상승 모두 선형). 화면이 현재 값으로 환산해 보인다."""
         if p.name in ("lube_degradation", "gear_wear"):
             from simulator.physics import mechanical as mech
-            text = (f"1 = 윤활유 압력 −{mech.LUBE_OIL_PRESSURE_Z:g}σ·온도 +{mech.LUBE_OIL_TEMP_Z:g}σ·베어링 +{mech.LUBE_BEARING_Z:g}σ"
+            text = (f"1 = 윤활유 압력 −{mech.LUBE_OIL_PRESSURE_REL * 100:g} %·온도 +{mech.LUBE_OIL_TEMP_K:g} K·베어링 +{mech.LUBE_BEARING_Z:g}σ"
                     if p.name == "lube_degradation" else
                     f"1 = 진동 +{mech.GEAR_VIBRATION_Z:g}σ·베어링 +{mech.GEAR_BEARING_Z:g}σ(윤활 열화 1 이면 ×{1 + mech.LUBE_GEAR_GAIN:g})")
             return replace(p, unit=self.MULTIPLE_UNIT, note=f"{text}. 합성 가정 반경험식입니다." + (f" {p.note}" if p.note else ""))

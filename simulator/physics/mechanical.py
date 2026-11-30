@@ -24,8 +24,11 @@ UNBALANCE_Z = {"pump": 5.0, "fan": 5.0, "compressor": 3.0}      # 진동 (σ 배
 BEARING_WEAR_Z = {"pump": 3.0, "fan": 3.0, "compressor": 2.0}   # 베어링 온도 (σ 배수, 마모 1)
 CAVITATION_Z = 6.0                                               # 진동 (σ 배수, NPSH 여유가 1 까지 줄었을 때)
 # 기어박스 윤활(2026-11-30 트윈-3, synthetic). 크기는 GB-LUBE-WEAR 경험 효과와 같게 맞췄다(σ 배수, 원인 값 1).
-LUBE_OIL_PRESSURE_Z = 6.0      # 윤활 열화 → 윤활유 공급 압력 저하
-LUBE_OIL_TEMP_Z = 8.0          # 윤활 열화 → 윤활유 온도 상승(마찰열·냉각 저하)
+# 윤활유 압력·온도는 σ 배수가 아니라 물리량으로 둔다(2026-11-30 재평가): 마스터 σ 가 매우 작아(압력 σ 0.18 %) 6σ 는
+# 0.02 kg/cm2 로 윤활 불량이라 부르기 어렵고 계산 허용 오차(1 %)보다 작아 AI 가 '관측 불가'로 판정했다.
+# 펌프 마모·필터 막힘·누설로 공급 압력이 정상의 20 % 떨어지고, 냉각 저하·마찰열로 유온이 10 K 오르는 것을 윤활 열화 1 로 본다.
+LUBE_OIL_PRESSURE_REL = 0.20   # 윤활 열화 → 윤활유 공급 압력 저하(정상 대비 비율)
+LUBE_OIL_TEMP_K = 10.0         # 윤활 열화 → 윤활유 온도 상승(K)
 LUBE_BEARING_Z = 4.0           # 윤활 열화 → 베어링 온도 상승(유막 얇아짐)
 GEAR_VIBRATION_Z = 10.0        # 치면 마모 → 맞물림 진동
 GEAR_BEARING_Z = 12.0          # 치면 마모 → 베어링 온도
@@ -65,10 +68,10 @@ def oil_centers(keys: dict[str, TagKey], control: dict[TagKey, tuple[float, floa
     out: dict[TagKey, float] = {}
     if "oil_pressure" in keys:
         mu, sd = control[keys["oil_pressure"]]
-        out[keys["oil_pressure"]] = mu - LUBE_OIL_PRESSURE_Z * sd * lube
+        out[keys["oil_pressure"]] = mu * (1 - LUBE_OIL_PRESSURE_REL * lube)
     if "oil_temp" in keys:
         mu, sd = control[keys["oil_temp"]]
-        out[keys["oil_temp"]] = mu + LUBE_OIL_TEMP_Z * sd * lube
+        out[keys["oil_temp"]] = mu + LUBE_OIL_TEMP_K * lube
     return out
 
 

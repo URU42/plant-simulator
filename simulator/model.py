@@ -157,6 +157,7 @@ class PlantGenerator:
             from simulator.physics_adapter import PhysicsAdapter
             self._buffer_index = next(i for i, a in enumerate(adapters) if isinstance(a, PhysicsAdapter))
             self._buffer_branch = adapters[self._buffer_index].case.downstream_branch
+            self._buffer_target = adapters[self._buffer_index].downstream
             normal = adapters[self._buffer_index].solve()
             self.buffer = LiveBuffer(runtime.dynamic_buffer, plant.plant.plant_id.split("-", 1)[1].lower(),
                                      sum(u.flow_m3_s for u in normal.units))
@@ -259,6 +260,11 @@ class PlantGenerator:
                 for key, center in self.physics.sensor_centers(states).items():
                     centers[key][ep] = self.control[key][0] + (center - normal[key])    # 정상 해의 보정 잔차(최대 0.002σ)를 뺀다
                 if self.buffer is not None:       # 후속 펌프 값(유량·토출압·전류)에 용기를 거친 시간 차이만 더한다(2026-11-30 트윈-2)
+                    if any(e.equip_id == self._buffer_target and e.start <= ep for e in events):
+                        # 후속 펌프 자신의 고장(막힘·마모)은 그 펌프에서 바로 나타난다. 용기를 거쳐 늦추지 않고 정적 해를 쓴다
+                        self.buffer.reset()
+                        self.buffer.last = ep
+                        continue
                     st = states[self._buffer_index] if isinstance(states, list) else states
                     product = next(b for b in st.branches if b.branch_id == self._buffer_branch)
                     for key, delta in self.buffer.deviation(ep, _outflow(product)).items():

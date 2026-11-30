@@ -289,3 +289,23 @@ def test_live_dynamic_buffer_delays_product_and_keeps_normal(config_dir):
     assert 0 < drop(whole, 120) < drop(plain, 120)                            # 완충: 늦게 따라간다
     gap = lambda sec: abs(drop(whole, sec) - drop(plain, sec))
     assert gap(2990) < gap(400) and gap(2990) < 0.2 * drop(plain, 2990)       # 시간이 지나면 정적 해로 정착한다
+
+def test_live_buffer_does_not_delay_the_product_pumps_own_fault(config_dir):
+    """트윈-2(2026-11-30): 후속 펌프(P-8401A) 자신의 막힘은 그 펌프에서 바로 나타난다. 실시간 완충을 거쳐 늦추지 않는다."""
+    plant = load_plant(config_dir / "plant_cdu.yaml")
+    buffered = load_runtime(config_dir / "runtime_cdu.yaml")
+    base = buffered.model_copy(update={"dynamic_buffer": None})
+    modes = load_fault_modes(config_dir / "fault_modes.yaml")
+
+    def run(runtime):
+        storage = Storage(":memory:")
+        seed_master(storage, plant)
+        book = AnomalyBook(storage, plant, modes, physics=PlantGenerator(plant, base).physics)
+        book.inject("P-8401A", "PM-SUCTION-LOSS", EPOCH + 60, 10)
+        out = PlantGenerator(plant, runtime, book).generate(START, START + timedelta(seconds=400))
+        storage.close()
+        return out
+
+    whole, plain = run(buffered), run(base)
+    for sec in (120, 240, 390):
+        assert _values(whole, sec)[PRODUCT] == _values(plain, sec)[PRODUCT]
