@@ -38,7 +38,7 @@ def _setup(config_dir, key):
     plant = load_plant(config_dir / f"plant_{key}.yaml")
     physics = PhysicsAdapter(plant, config_dir / f"physics_{key}_integrated.yaml")
     runtime = load_runtime(config_dir / f"runtime_{key}.yaml").model_copy(update={
-        "physics_general": False, "physics": config_dir / f"physics_{key}_integrated.yaml",
+        "physics_general": False, "dynamic_buffer": None, "physics": config_dir / f"physics_{key}_integrated.yaml",
         "units": sorted({plant.equipment_by_id()[e].unit_id for e in CIRCUITS[key]}),
     })
     storage = Storage(":memory:")
@@ -183,7 +183,7 @@ def test_control_api_rejects_unsupported_and_noop_commands(config_dir, tmp_path)
     key = "hou"
     path = tmp_path / "runtime.yaml"
     runtime = load_runtime(config_dir / f"runtime_{key}.yaml").model_copy(update={
-        "physics_general": False, "physics": config_dir / f"physics_{key}_integrated.yaml"})
+        "physics_general": False, "dynamic_buffer": None, "physics": config_dir / f"physics_{key}_integrated.yaml"})
     path.write_text(runtime.model_dump_json(), encoding="utf-8")
     app = create_single_app(config_dir / f"plant_{key}.yaml", path, ":memory:",
                             settings=Settings(with_simulators=False, ingest_token="local-test"))

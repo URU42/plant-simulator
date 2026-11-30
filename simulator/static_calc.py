@@ -31,7 +31,8 @@ from simulator.physics_compressor import DRIVER_SPEED, CompressorAdapter
 from simulator.physics_single import SingleAdapter
 
 PLANTS = ("cdu", "hou", "rfcc", "rhds", "vrds")
-ENGINE = "static-v1.3"        # v1.2 (2026-11-28 D14a): 압축기·블로어 물리 회로와 축 구동 사슬. v1.3 (D14b): 진동·베어링 온도
+ENGINE = "static-v1.5"        # v1.5 (2026-11-30 트윈-3·4): 가열로 팬 열수지(공급 유량비 추종), 캐비테이션 진동, 기어박스 윤활 원인 값. v1.2 (2026-11-28 D14a): 압축기·블로어 물리 회로와 축 구동 사슬. v1.3 (D14b): 진동·베어링 온도
+# v1.4 (2026-11-30): 트윈 단일 펌프 회로(CDU P-8303A)에 가상 유량 제어를 두지 않음(트윈과 같은 개방 회로)
 EPS = 1e-9
 LEVELS = (("trip_hi", "trip"), ("trip_lo", "trip"), ("alarm_hi", "alarm"), ("alarm_lo", "alarm"),
           ("warn_hi", "warn"), ("warn_lo", "warn"))
@@ -228,6 +229,8 @@ class PlantCalc:
         self._normal_centers = {cid: c for cid, (c, _) in normal.items()}
         self._normal_flow = {cid: bal["total_flow_m3_h"] for cid, (_, bal) in normal.items()}
         self.split_from = self._split_sources()
+        # 공장 열수지(2026-11-30 트윈-4): 가열로 공기 팬은 공급 결합 회로 유량비만큼 회전수(→ 풍량)를 바꾼다. 트윈과 같은 규칙
+        self.heat_from = self._heat_sources()
         self.speed_tag = {e.equip_id: (e.equip_id, t.tag_id) for e in self.plant.equipment for t in e.tags if t.signal == "speed"}
         self.normal_values: dict[TagKey, float] = self._calculate({}, baseline=True)["_values"]
         self.params = {k: self._explained(p) for k, p in self._params().items()}
@@ -238,6 +241,12 @@ class PlantCalc:
     def _explained(self, p: Param) -> Param:
         """0~1 로 정의한 고장 크기 파라미터(막힘·마모·흡입 온도)의 단위를 '배수'로 바꾸고, 1 의 물리적 뜻을 note 앞에 붙인다.
         뜻의 숫자는 값에 비례한다(막힘 저항·양정·효율 감소·온도 상승 모두 선형). 화면이 현재 값으로 환산해 보인다."""
+        if p.name in ("lube_degradation", "gear_wear"):
+            from simulator.physics import mechanical as mech
+            text = (f"1 = 윤활유 압력 −{mech.LUBE_OIL_PRESSURE_Z:g}σ·온도 +{mech.LUBE_OIL_TEMP_Z:g}σ·베어링 +{mech.LUBE_BEARING_Z:g}σ"
+                    if p.name == "lube_degradation" else
+                    f"1 = 진동 +{mech.GEAR_VIBRATION_Z:g}σ·베어링 +{mech.GEAR_BEARING_Z:g}σ(윤활 열화 1 이면 ×{1 + mech.LUBE_GEAR_GAIN:g})")
+            return replace(p, unit=self.MULTIPLE_UNIT, note=f"{text}. 합성 가정 반경험식입니다." + (f" {p.note}" if p.note else ""))
         if p.name not in ("strainer_blockage", "impeller_wear", "suction_temperature_rise", "valve_leak"):
             return p
         a = self.adapters[p.circuit]
@@ -314,6 +323,11 @@ class PlantCalc:
                     out.append(Param(f"{e}/valve_leak", e, cid, "valve_leak", "fraction", 0.0, 0.0, 1.0, "physics", "1단 밸브 누설"))
                 out.append(Param(f"{e}/suction_temperature_rise", e, cid, "suction_temperature_rise", "fraction", 0.0, 0.0, 1.0,
                                  "physics", f"흡입 기체 온도 상승(1 = +{case.max_temperature_rise_k:g} K)"))
+                for g in a.gearboxes:   # 축 사슬 기어박스 윤활(트윈-3, 2026-11-30)
+                    if a.oil_keys.get(g):
+                        out.append(Param(f"{g}/lube_degradation", g, cid, "lube_degradation", "fraction", 0.0, 0.0, 1.0, "physics",
+                                         "윤활 열화(윤활유 압력 저하·온도 상승)"))
+                        out.append(Param(f"{g}/gear_wear", g, cid, "gear_wear", "fraction", 0.0, 0.0, 1.0, "physics", "기어 치면 마모"))
                 top = next((d for d in reversed(a.chain) if d in a.speed_keys), None)
                 if top is not None:     # 축 사슬 맨 위 구동기 회전수: 회로 회전수 비로 들어간다
                     out.append(Param(f"{top}/speed_ratio", top, cid, "speed_ratio", "ratio", 1.0, *DRIVER_SPEED_RANGE, "physics",
@@ -421,7 +435,7 @@ class PlantCalc:
 
     def _inputs_for(self, p: Param, value: float) -> _Inputs:
         x = _Inputs()
-        if p.name in ("strainer_blockage", "impeller_wear", "suction_temperature_rise", "valve_leak"):
+        if p.name in ("strainer_blockage", "impeller_wear", "suction_temperature_rise", "valve_leak", "lube_degradation", "gear_wear"):
             x.amounts[(p.owner, p.name)] = value
         else:
             x.values[p.id] = value
@@ -448,6 +462,10 @@ class PlantCalc:
             r = a.solve(amt("strainer_blockage"), amt("impeller_wear"), amt("suction_temperature_rise"), amt("valve_leak"), speed, source)
         except ValueError as exc:
             raise CalcError("no_solution", f"{e}: 압축기 운전점 해가 없습니다: {exc}", reason="no_solution") from exc
+        lube = max((x.amounts.get((g, "lube_degradation"), 0.0) for g in a.gearboxes), default=0.0)
+        gear = max((x.amounts.get((g, "gear_wear"), 0.0) for g in a.gearboxes), default=0.0)
+        if lube or gear:
+            r = replace(r, lube=lube, gear=gear)
         flow = r.mass_flow_kg_s / case.gas.normal_density * 3600
         return a.sensor_centers(r), {"circuit_id": cid, "mass_residual_kg_s": 0.0, "pressure_residual_pa": abs(r.pressure_residual_pa),
                                      "energy_residual_w": 0.0, "total_flow_m3_h": flow,
@@ -569,6 +587,14 @@ class PlantCalc:
                     out.setdefault(sid, cid)
         return out
 
+    def _heat_sources(self) -> dict[str, str]:
+        """팬 단일 회로 → 따라갈 결합 회로 ID (simulator.physics_adapter.follow_sources 의 팬 규칙)."""
+        from simulator.physics_adapter import follow_sources
+        ids = list(self.adapters)
+        adapters = [self.adapters[c] for c in ids]
+        return {ids[i]: ids[j] for i, j in follow_sources(self.plant, adapters).items()
+                if isinstance(adapters[i], SingleAdapter) and adapters[i].case.kind == "fan"}
+
     def _single(self, a: SingleAdapter, x: _Inputs, target_m3_h: float | None = None) -> tuple[dict[TagKey, float | None], dict]:
         e, cid = a.primary, a.circuit_id
         amt = lambda n: x.amounts.get((e, n), 0.0)      # noqa: E731
@@ -583,7 +609,11 @@ class PlantCalc:
         reached, control = True, None
         q0 = self.__dict__.get("_normal_flow", {}).get(cid)
         # 팬 덕트에는 펌프용 가상 유량 제어를 적용하지 않는다. 마모로 달라지는 풍량은 개방 회로에서 푼다.
-        if target_m3_h is None and q0 is not None and case.kind == "pump" and self.flow_control and not _FIC_OFF.get():
+        # 트윈이 물리로 푸는 단일 펌프 회로(CDU P-8303A)도 트윈과 같은 개방 회로로 푼다(2026-11-30 사용자 결정, v1.4).
+        # 트윈에는 유량 제어가 없어 마모가 유량을 줄이는데, 계산기만 유량을 지키면 마모가 유량 저하를 재현하지 못해
+        # 회전수 비가 1위가 됐다(미사용 H-CDU-03). 가상 유량 제어는 트윈 밖 계산 전용 대용 회로(physics_*_calc.yaml)에만 남긴다.
+        if (target_m3_h is None and q0 is not None and case.kind == "pump" and e in self._extra_by
+                and self.flow_control and not _FIC_OFF.get()):
             pipe = case.discharge_pipe
             at = lambda m: case.model_copy(update={"discharge_pipe": pipe.model_copy(update={      # noqa: E731
                 "darcy_factor": pipe.darcy_factor * m, "minor_loss_k": pipe.minor_loss_k * m})})
@@ -995,6 +1025,14 @@ class PlantCalc:
         order = sorted(circuits, key=lambda cid: not isinstance(self.adapters[cid], PhysicsAdapter))
         for cid in order:
             x = circuits[cid]
+            heat = self.heat_from.get(cid)
+            if heat is not None and abs(ratio.get(heat, 1.0) - 1) >= EPS:
+                # 열수지: 팬 회전수 × 공급 유량비(원인 값으로 준 회전수 비가 있으면 그 위에 곱한다)
+                e = self.adapters[cid].primary
+                x = replace(x, values={**x.values, f"{e}/speed_ratio": x.values.get(f"{e}/speed_ratio", 1.0) * ratio[heat]})
+                assumptions.append({
+                    "kind": "heat_follow", "equip_id": e, "circuit_id": cid, "source_circuit_id": heat, "flow_ratio": ratio[heat],
+                    "text": f"{e}: 연료·공기 비 일정 가정. 공급 {heat} 유량비 {ratio[heat]:.3f} 만큼 팬 회전수(풍량)를 바꿨습니다."})
             src = self.split_from.get(cid)
             f = ratio.get(src, 1.0)
             if x.empty() and abs(f - 1) < EPS:

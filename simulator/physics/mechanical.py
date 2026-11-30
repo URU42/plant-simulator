@@ -6,7 +6,10 @@
     A = 1.0: 유량이 BEP 에서 20 % 벗어나면 진동 +4 %. B = 마모 1 에서 기존 경험 효과와 같은 크기(펌프 5σ, 압축기 3σ).
 - 베어링 온도  T = μ + K_P·(P/P0 − 1) + K_N·(N/N0 − 1) + K_w·w
     K_P = 10 K(축 동력 10 % → +1 K), K_N = 10 K, K_w = 마모 1 에서 기존 경험 효과와 같은 크기(펌프 3σ, 압축기 2σ).
-캐비테이션 맥동·윤활 불량·서지·액체 충격으로 생기는 진동·온도 상승은 이 모델에 없다. 그런 고장의 기존 경험 효과는 위에 그대로 얹힌다.
+- 캐비테이션 진동(2026-11-30 트윈-3): v 에 (1 + C·sd/μ·c) 를 곱한다. c = 정상 대비 NPSH 여유 감소분 / (정상 여유 − 1),
+    0~1 로 자른다(여유 1 = NPSHa 가 NPSHr 과 같음). C = 6σ: 여유가 1 까지 줄면 진동 +6σ(경보 한계 부근).
+    양정이 떨어지기 전 초기 캐비테이션에서 진동·소음이 먼저 는다는 것을 단순화했다. 여유가 큰 펌프는 같은 막힘에도 작게 오른다.
+윤활 불량·서지·액체 충격으로 생기는 진동·온도 상승은 이 모델에 없다. 그런 고장의 기존 경험 효과는 위에 그대로 얹힌다.
 """
 from __future__ import annotations
 
@@ -19,6 +22,14 @@ LOAD_K = 10.0
 SPEED_K = 10.0
 UNBALANCE_Z = {"pump": 5.0, "fan": 5.0, "compressor": 3.0}      # 진동 (σ 배수, 마모 1)
 BEARING_WEAR_Z = {"pump": 3.0, "fan": 3.0, "compressor": 2.0}   # 베어링 온도 (σ 배수, 마모 1)
+CAVITATION_Z = 6.0                                               # 진동 (σ 배수, NPSH 여유가 1 까지 줄었을 때)
+# 기어박스 윤활(2026-11-30 트윈-3, synthetic). 크기는 GB-LUBE-WEAR 경험 효과와 같게 맞췄다(σ 배수, 원인 값 1).
+LUBE_OIL_PRESSURE_Z = 6.0      # 윤활 열화 → 윤활유 공급 압력 저하
+LUBE_OIL_TEMP_Z = 8.0          # 윤활 열화 → 윤활유 온도 상승(마찰열·냉각 저하)
+LUBE_BEARING_Z = 4.0           # 윤활 열화 → 베어링 온도 상승(유막 얇아짐)
+GEAR_VIBRATION_Z = 10.0        # 치면 마모 → 맞물림 진동
+GEAR_BEARING_Z = 12.0          # 치면 마모 → 베어링 온도
+LUBE_GEAR_GAIN = 0.5           # 윤활이 나쁠수록 치면 마모 효과가 커진다(교호작용 I6 과 같은 최대 ×1.5)
 VIBRATION = ("vibration", "shaft_vibration")
 
 
@@ -42,15 +53,38 @@ def machine(equipment, kind: str) -> Machine:
     return Machine(equipment.equip_id, kind, vib, bear)
 
 
+def cavitation_index(margin: float | None, normal_margin: float | None) -> float:
+    """정상 대비 NPSH 여유 감소분 / (정상 여유 − 1), 0~1. 여유 계산이 없으면 0."""
+    if margin is None or normal_margin is None or normal_margin <= 1:
+        return 0.0
+    return min(1.0, max(0.0, (normal_margin - margin) / (normal_margin - 1)))
+
+
+def oil_centers(keys: dict[str, TagKey], control: dict[TagKey, tuple[float, float]], lube: float) -> dict[TagKey, float]:
+    """기어박스 윤활유 압력·온도(signal → 태그). lube = 윤활 열화 0~1."""
+    out: dict[TagKey, float] = {}
+    if "oil_pressure" in keys:
+        mu, sd = control[keys["oil_pressure"]]
+        out[keys["oil_pressure"]] = mu - LUBE_OIL_PRESSURE_Z * sd * lube
+    if "oil_temp" in keys:
+        mu, sd = control[keys["oil_temp"]]
+        out[keys["oil_temp"]] = mu + LUBE_OIL_TEMP_Z * sd * lube
+    return out
+
+
 def centers(m: Machine, control: dict[TagKey, tuple[float, float]], speed: float, flow: float, power: float,
-            wear: float) -> dict[TagKey, float]:
+            wear: float, cavitation: float = 0.0, lube: float = 0.0, gear: float = 0.0,
+            lube_gain: float = LUBE_GEAR_GAIN) -> dict[TagKey, float]:
     """speed·flow·power 는 정상 대비 비율(정상 = 1), wear 는 0~1(심각 구간은 1 넘음). 정지(speed 0)는 진동 0·온도 μ."""
     out: dict[TagKey, float] = {}
     q = flow / speed if speed > 0 else 1.0
     for key in m.vibration:
         mu, sd = control[key]
-        out[key] = mu * speed ** 2 * (1 + OFF_BEP * (q - 1) ** 2 + UNBALANCE_Z[m.kind] * sd / mu * wear)
+        out[key] = (mu * speed ** 2 * (1 + OFF_BEP * (q - 1) ** 2 + UNBALANCE_Z[m.kind] * sd / mu * wear)
+                    * (1 + CAVITATION_Z * sd / mu * cavitation)
+                    * (1 + GEAR_VIBRATION_Z * sd / mu * gear * (1 + lube_gain * lube)))
     for key in m.bearing:
         mu, sd = control[key]
-        out[key] = mu + LOAD_K * (power - 1) + SPEED_K * (speed - 1) + BEARING_WEAR_Z[m.kind] * sd * wear
+        out[key] = (mu + LOAD_K * (power - 1) + SPEED_K * (speed - 1) + BEARING_WEAR_Z[m.kind] * sd * wear
+                    + LUBE_BEARING_Z * sd * lube + GEAR_BEARING_Z * sd * gear * (1 + lube_gain * lube))
     return out

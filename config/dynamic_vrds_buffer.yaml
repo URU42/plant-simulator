@@ -24,5 +24,13 @@ control:
   integral_sec: 1200
   min_opening: 0.05
   max_opening: 1.0
+# 실시간 트윈 전용 제어(2026-11-30 트윈-2, synthetic): 비례만(평균 액위 제어). 반대쪽 넘침 없이 시정수 약 4~5분,
+# 5 % 안 정착 약 11분. 시간 재생(/dynamic)은 위 control(PI)을 그대로 쓴다. 액위 태그가 없어 정착 액위 차이(약 −0.08 m)는 보이지 않는다
+live_control:
+  mode: p
+  gain: 6.0
+  integral_sec: 1200         # 쓰지 않음(형식상 필수)
+  min_opening: 0.05
+  max_opening: 1.0
 dt_sec: 1
 max_duration_sec: 7200

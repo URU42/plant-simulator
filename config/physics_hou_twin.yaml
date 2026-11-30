@@ -19,5 +19,6 @@ scenarios:
   C-2301: [CC-FOULING, CC-SUCTION-RESTRICTION]
   M-2201: [OP-LOAD-CHANGE]
   M-2301: [OP-LOAD-CHANGE]
+  GB-2301: [GB-LUBE-WEAR]          # 기어박스 윤활 열화·치면 마모를 압축기 회로가 물리로 푼다(트윈-3, 2026-11-30)
 # 정상 흔들림의 원인 변동(정상값 대비 표준편차, synthetic 2026-11-26): scripts/calibrate_noise.py. 입력 펌프 두 대의 유량·압력이 나눠 갖는다.
 disturbance: { suction: 0.0201656, speed: 0.000957157, speed_second: 0.000841352, demand: 0.0340075 }

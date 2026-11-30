@@ -185,6 +185,29 @@ FLOW_UNITS = ("m3/h", "Nm3/h")
 ParameterPlans = list[tuple[FaultEvent, dict[HydraulicParameter, TagPlan]]]
 
 
+def throttled(case, strainer: float, temp: float, target: float):
+    """토출 제어밸브 가정: 토출 배관 국부 손실 계수 배율 s(≥0)로 유량을 목표에 맞춘다(StaticCalc._throttled 와 같은 식).
+    다 열어도(s = 0) 목표에 못 미치면 다 연 상태로 두고 reached=False."""
+    pipe = case.discharge_pipe
+    at = lambda s: case.model_copy(update={"discharge_pipe": pipe.model_copy(update={"minor_loss_k": pipe.minor_loss_k * s})})  # noqa: E731
+
+    def flow(s: float) -> float:
+        try:
+            return at(s).solve_point(strainer, temp).flow_m3_s
+        except ValueError:
+            return 0.0
+    if flow(0.0) <= target:
+        return at(0.0), False
+    hi = 1.0
+    while flow(hi) > target and hi < 1e6:
+        hi *= 2
+    lo = 0.0
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if flow(mid) > target else (lo, mid)
+    return at((lo + hi) / 2), True
+
+
 class SingleAdapter:
     """한 설비의 단일 회로를 기존 태그·고장 사건에 연결한다. 역할은 'single'."""
 
@@ -247,6 +270,7 @@ class SingleAdapter:
         self.parameters: frozenset[HydraulicParameter] = frozenset(
             {"strainer_blockage", "impeller_wear"} | ({"suction_temperature_rise"} if case.npsh else set()))
         self._solve_cached = lru_cache(maxsize=512)(lambda c, w, t: self.case.solve(c, w, t))
+        self._follow_cached = lru_cache(maxsize=512)(self._follow)
         self.machine = mechanical.machine(equipment[case.equip_id], case.kind)
         self.mech_keys = self.machine.keys        # 진동·베어링 (D14b): 중심값만 물리, 경험 효과는 위에 얹힌다
 
@@ -277,16 +301,36 @@ class SingleAdapter:
         return [(event, params) for event in events if (params := self.physical_parameters(event.mode, event.equip_id))]
 
     def state(self, epoch: int, plans: ParameterPlans) -> SingleResult:
+        return self.solve(*self.amounts_at(epoch, plans))
+
+    def solve(self, clog: float, wear: float, temp_rise: float) -> SingleResult:
+        return self._solve_cached(clog, wear, temp_rise)
+
+    def amounts_at(self, epoch: int, plans: ParameterPlans) -> tuple[float, float, float]:
         amounts: dict[str, float] = {}
         for event, parameters in plans:
             for name, tp in parameters.items():
                 amount, _ = event_tag_effect(tp, event, epoch)
                 amounts[name] = max(amounts.get(name, 0.0), min(1.0, amount))
-        return self.solve(amounts.get("strainer_blockage", 0.0), amounts.get("impeller_wear", 0.0),
-                          amounts.get("suction_temperature_rise", 0.0))
+        return (amounts.get("strainer_blockage", 0.0), amounts.get("impeller_wear", 0.0),
+                amounts.get("suction_temperature_rise", 0.0))
 
-    def solve(self, clog: float, wear: float, temp_rise: float) -> SingleResult:
-        return self._solve_cached(clog, wear, temp_rise)
+    def state_follow(self, epoch: int, plans: ParameterPlans, ratio: float) -> SingleResult:
+        """공장 물질·열수지(2026-11-30 트윈-4): 상류 결합 회로 유량비 ratio 를 따른다. 펌프는 정상 유량 × ratio 로 맞추는
+        토출 제어밸브(계산 서비스 고정 분배와 같은 가정), 팬은 회전수 × ratio(연료·공기 비 일정 → 풍량이 공급량에 비례)."""
+        c, w, t = self.amounts_at(epoch, plans)
+        if abs(ratio - 1) < 1e-9:
+            return self.solve(c, w, t)
+        return self._follow_cached(c, w, t, round(ratio, 6))
+
+    def _follow(self, clog: float, wear: float, temp_rise: float, ratio: float) -> SingleResult:
+        case, strainer, temp = self.case.scenario(clog, wear, temp_rise)
+        if case.kind == "fan":
+            case = case.model_copy(update={"machine": case.machine.model_copy(update={"speed_rpm": case.machine.speed_rpm * ratio})})
+        else:
+            target = ratio * self.case.solve(0.0, 0.0, 0.0).flow_m3_s
+            case, _ = throttled(case, strainer, temp, target)
+        return replace(case.solve_point(strainer, temp), wear=wear, speed_ratio=case.machine.ratio)
 
     def sensor_centers(self, state: SingleResult, calc_only: bool = False) -> dict[TagKey, float]:
         """태그 중심값. calc_only 면 정적 계산 전용 출력(흡입 유체 온도)도 낸다."""
@@ -309,6 +353,7 @@ class SingleAdapter:
                 out[key] = state.flow_m3_s * 3600 * factor
             else:
                 out[key] = self.control[key][0] * state.shaft_w / normal.shaft_w
+        cav = mechanical.cavitation_index(state.npsh_margin, normal.npsh_margin) if self.case.npsh is not None else 0.0
         out.update(mechanical.centers(self.machine, self.control, state.speed_ratio / normal.speed_ratio,
-                                      state.flow_m3_s / normal.flow_m3_s, state.shaft_w / normal.shaft_w, state.wear))
+                                      state.flow_m3_s / normal.flow_m3_s, state.shaft_w / normal.shaft_w, state.wear, cav))
         return out

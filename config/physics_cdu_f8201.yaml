@@ -27,10 +27,10 @@ suction_pipe:
   darcy_factor: 0.018
   minor_loss_k: 1.2
 discharge_pipe:
-  length_m: 40.0
+  length_m: 1.400
   diameter_m: 2.4
   darcy_factor: 0.018
-  minor_loss_k: 49.56976012584773
+  minor_loss_k: 49.859260125847726
 max_strainer_resistance_pa_s2_m6: 2.00574
 max_impeller_head_loss: 0.15
 max_impeller_efficiency_loss: 0.15

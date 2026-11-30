@@ -85,7 +85,8 @@ class Propagation(StrictModel):
 # valve_leak: 왕복동 압축기 1단 밸브 누설 역류 비율(D14a, simulator.physics_compressor). 원심 압축기의 오염·흡입 제한은
 # impeller_wear·strainer_blockage 를 같은 뜻(헤드·효율 저하, 흡입 저항)으로 다시 쓴다.
 HydraulicParameter = Literal["strainer_blockage", "impeller_wear", "valve_restriction", "suction_temperature_rise",
-                             "discharge_valve_restriction", "valve_leak"]
+                             "discharge_valve_restriction", "valve_leak",
+                             "lube_degradation", "gear_wear"]      # 기어박스 윤활 열화·치면 마모 (2026-11-30 트윈-3)
 
 
 class HydraulicEffect(StrictModel):

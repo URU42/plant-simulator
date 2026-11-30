@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,6 +23,8 @@ SIGNALS = ("suction_pressure", "discharge_pressure", "interstage_pressure", "suc
 PARAMETERS = {"centrifugal": frozenset({"strainer_blockage", "impeller_wear", "suction_temperature_rise"}),
               "reciprocating": frozenset({"strainer_blockage", "valve_leak", "suction_temperature_rise"})}
 DRIVER_SPEED = "driver_speed"       # 구동기 회전수 효과(σ 배수) → 회전수 비. 고장 카탈로그 물리 파라미터가 아니다
+GEARBOX_PARAMETERS = frozenset({"lube_degradation", "gear_wear"})     # 축 사슬 기어박스(트윈-3, 2026-11-30)
+OIL_SIGNALS = ("oil_pressure", "oil_temp")
 
 
 class CompressorAdapter:
@@ -70,12 +73,17 @@ class CompressorAdapter:
         self.speed_keys = {d: (d, t.tag_id) for d in self.chain for t in equipment[d].tags if t.signal == "speed"}
         self.current_keys = [(d, t.tag_id) for d in self.chain for t in equipment[d].tags if t.signal == "current"]
         self.roles = {case.equip_id: "compressor"} | {d: "driver" for d in self.chain}
-        self.tag_keys = set(self.keys.values()) | set(self.current_keys)
+        # 축 사슬 기어박스의 윤활유 압력·온도(트윈-3): 윤활 열화 원인 값으로 계산하는 물리 태그
+        self.gearboxes = [d for d in self.chain if equipment[d].type == "GB"]
+        self.oil_keys = {g: {t.signal: (g, t.tag_id) for t in equipment[g].tags if t.signal in OIL_SIGNALS} for g in self.gearboxes}
+        self.tag_keys = set(self.keys.values()) | set(self.current_keys) | {k for ks in self.oil_keys.values() for k in ks.values()}
         self.calc_keys: dict[str, TagKey] = {}
         self.parameters = PARAMETERS[case.kind]
         # 진동·베어링 (D14b): 압축기와 축 사슬(기어박스·구동기). 중심값만 물리, 경험 효과는 위에 얹힌다
         self.machines = [mechanical.machine(equipment[x], "compressor") for x in (case.equip_id, *self.chain)]
         self.mech_keys = {key for m in self.machines for key in m.keys}
+        # 윤활 열화가 치면 마모 효과를 키우는 배율(교호작용 I6 와 같은 뜻). 대조 실험에서 I6 를 끄면 0 이 된다(PlantGenerator)
+        self.lube_gear_gain = mechanical.LUBE_GEAR_GAIN
         self._solve_cached = lru_cache(maxsize=512)(
             lambda c, w, t, leak, n, ps: self.case.solve(c, w, t, leak, n, ps))
 
@@ -91,6 +99,10 @@ class CompressorAdapter:
     def physical_parameters(self, mode: FaultMode, equip_id: str) -> dict[str, TagPlan]:
         if equip_id == self.primary:
             return {name: tp for name, tp in hydraulic_plan(mode).items() if name in self.parameters}
+        if equip_id in self.gearboxes:
+            gear = {name: tp for name, tp in hydraulic_plan(mode).items() if name in GEARBOX_PARAMETERS}
+            if gear:
+                return gear
         key = self.speed_keys.get(equip_id)
         if key is None:
             return {}
@@ -120,8 +132,11 @@ class CompressorAdapter:
                     speed *= self.speed_ratio(event.equip_id, amount)
                 else:
                     amounts[name] = max(amounts.get(name, 0.0), min(1.0, amount))
-        return self.solve(amounts.get("strainer_blockage", 0.0), amounts.get("impeller_wear", 0.0),
-                          amounts.get("suction_temperature_rise", 0.0), amounts.get("valve_leak", 0.0), speed)
+        r = self.solve(amounts.get("strainer_blockage", 0.0), amounts.get("impeller_wear", 0.0),
+                       amounts.get("suction_temperature_rise", 0.0), amounts.get("valve_leak", 0.0), speed)
+        if amounts.get("lube_degradation") or amounts.get("gear_wear"):
+            r = replace(r, lube=amounts.get("lube_degradation", 0.0), gear=amounts.get("gear_wear", 0.0))
+        return r
 
     def speed_ratio(self, driver: str, z: float) -> float:
         """구동기 회전수 효과(σ 배수) → 회전수 비. 사슬의 회전수는 모두 같은 비로 움직인다."""
@@ -152,6 +167,11 @@ class CompressorAdapter:
             out[key] = self.control[key][0] * state.shaft_w / self.normal.shaft_w
         n = self.normal
         for m in self.machines:
+            gb = m.equip_id in self.gearboxes
             out.update(mechanical.centers(m, self.control, state.speed_ratio / n.speed_ratio, state.mass_flow_kg_s / n.mass_flow_kg_s,
-                                          state.shaft_w / n.shaft_w, state.wear if m.equip_id == self.primary else 0.0))
+                                          state.shaft_w / n.shaft_w, state.wear if m.equip_id == self.primary else 0.0,
+                                          lube=state.lube if gb else 0.0, gear=state.gear if gb else 0.0,
+                                          lube_gain=self.lube_gear_gain))
+        for g in self.gearboxes:
+            out.update(mechanical.oil_centers(self.oil_keys[g], self.control, state.lube))
         return out

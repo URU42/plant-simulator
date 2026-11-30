@@ -35,7 +35,7 @@ MODES = load_fault_modes(ROOT / "config/fault_modes.yaml")
 def setup(key: str, units=None):
     plant = load_plant(ROOT / f"config/plant_{key}.yaml")
     physics_path = ROOT / f"config/physics_{key}_twin.yaml"
-    runtime = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": physics_path, "physics_general": False,
+    runtime = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": physics_path, "physics_general": False, "dynamic_buffer": None,
                                                                                     **({"units": units} if units else {})})
     physics = load_physics(plant, physics_path)
     storage = Storage(":memory:")
@@ -77,8 +77,13 @@ def test_compressor_scenario_full_cycle(key, eid, mode):
         normal = physics.state(EPOCH, physics.parameter_plans([]))[i]
         held = physics.state(EPOCH + 300, plans)[i]
         assert held != normal, "주입한 고장이 회로 해를 바꿔야 한다"
-        # 모든 시나리오가 유량을 줄인다(오염·흡입 제한·밸브 누설·구동기 회전수 감소). 손상은 수리 전까지 남는다.
-        assert held.mass_flow_kg_s < normal.mass_flow_kg_s
+        # 기체 쪽 고장(오염·흡입 제한·밸브 누설·구동기 회전수 감소)은 유량을 줄인다. 기어박스 윤활(트윈-3)은 기체 유량을 바꾸지 않고
+        # 윤활유 압력을 낮춘다. 손상은 수리 전까지 남는다.
+        if mode == "GB-LUBE-WEAR":
+            oil = owner.oil_keys[eid]["oil_pressure"]
+            assert held.lube > 0 and owner.sensor_centers(held)[oil] < owner.sensor_centers(normal)[oil]
+        else:
+            assert held.mass_flow_kg_s < normal.mass_flow_kg_s
         assert (physics.state(EPOCH + 380, plans)[i] != normal) == damage      # 멈춘 뒤 수리 전: 손상만 남는다
         assert physics.state(EPOCH + 560, plans)[i] == normal
 
@@ -170,7 +175,7 @@ def test_other_plants_and_bypass_path_are_untouched(key):
         finally:
             ostorage.close()
         # 우회 경로: physics 없는 실행 설정은 기존 통계형 생성기 그대로, 물리 전용 모드는 걸 수 없다.
-        bypass = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False})
+        bypass = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False, "dynamic_buffer": None})
         assert PlantGenerator(plant, bypass).physics is None
         plain = AnomalyBook(storage, plant, MODES)
         assert "PM-IMPELLER-WEAR" not in {m.id for m in plain.applicable(eid)}
@@ -185,7 +190,7 @@ def test_physics_only_runs_for_units_holding_circuit_tags(key):
         circuit_units = {plant.equipment_by_id()[e].unit_id for e in physics.roles}
         other_unit = next(e.unit_id for e in plant.equipment if e.unit_id not in circuit_units)
         _, outside_runtime, _, _, _ = setup(key, units=[other_unit])
-        plain = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False, "units": [other_unit]})
+        plain = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False, "dynamic_buffer": None, "units": [other_unit]})
         window = (START, START + timedelta(seconds=30))
         book.inject(next(iter(physics.scenarios)), "PM-SUCTION-LOSS", EPOCH + 2, 10)
         assert PlantGenerator(plant, outside_runtime, book).generate(*window) == PlantGenerator(plant, plain).generate(*window)

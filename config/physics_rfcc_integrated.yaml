@@ -109,10 +109,10 @@ network:
         rated_head_m: 61.872908429158635
         efficiency: 0.66
       discharge_pipe:
-        length_m: 50
+        length_m: 35.646
         diameter_m: 0.155
         darcy_factor: 0.025
-        minor_loss_k: 38.04666322922853
+        minor_loss_k: 40.36182451955111
       npsh:
         fluid_temp_k: 313.15
         vapor_pressure_pa: 293202.26075829373

@@ -19,7 +19,7 @@ from collector.plants import PlantEntry
 from collector.seed_master import seed_master
 from collector.storage import Storage
 from collector.stream import Broadcaster
-from common.config_models import ConfigError, PlantConfig, RuntimeConfig, TagKey, apply_profile, load_plant, load_runtime
+from common.config_models import ConfigError, PlantConfig, RuntimeConfig, TagKey, apply_profile, load_plant, load_runtime, load_yaml
 from common.message import Sample
 from common.sim_clock import ControlledClock
 from simulator.fault import FaultMode
@@ -73,7 +73,8 @@ class PlantContext:
             loop = None
         return cls(key=entry.key, plant=plant, runtime=runtime, storage=storage, jobs=JobRunner(storage, plant, runtime),
                    broadcaster=Broadcaster(), listing=equipment_listing(plant, runtime, physics), tag_keys=storage.tag_keys(),
-                   loop=loop, book=AnomalyBook(storage, plant, modes, _instrument(plant, runtime), physics),
+                   loop=loop, book=AnomalyBook(storage, plant, modes, _instrument(plant, runtime), physics, runtime.thermal_lag_sec,
+                                    _buffer_target(runtime)),
                    data_stream=DataStream.from_url(redis_url, entry.key) if redis_url and not (simulation_control and runtime.twin) else None)
 
     def set_live(self, at: float) -> None:
@@ -233,3 +234,10 @@ def _pin_profile(storage: Storage, db: str, profile: str) -> None:
                           "Point this plant's db to another file for this profile, or move or delete the file")
     if not rows:
         storage.execute("INSERT INTO run_meta (name, value) VALUES ('profile', ?)", (profile,))
+
+
+def _buffer_target(runtime) -> str | None:
+    """실시간 완충을 쓰는 일반 모드면 완충 후속 펌프 ID (정답지 회복 시간에 정착 시간을 더한다)."""
+    if runtime.dynamic_buffer is None or not runtime.physics_general:
+        return None
+    return load_yaml(runtime.dynamic_buffer).get("target")

@@ -46,6 +46,12 @@ EQUATIONS = {
 }
 
 
+def follow_keys(physics) -> set:
+    """공급 유량비를 따르는 회로의 물리·진동 태그 (physics_adapter.follow_sources)."""
+    follow = getattr(physics, "follow", {})
+    return {k for i in follow for k in physics.adapters[i].tag_keys | getattr(physics.adapters[i], "mech_keys", set())}
+
+
 def open_plant(key: str) -> tuple[PlantConfig, object, object, PhysicsAdapter]:
     plant = load_plant(CONFIG / f"plant_{key}.yaml")
     runtime = load_runtime(CONFIG / f"runtime_{key}_twin.yaml").model_copy(update={"quiet_normal": False})
@@ -139,7 +145,9 @@ def run_case(key: str, equip_id: str, mode_id: str, seed: int) -> dict:
             "judgement": {e: {"level": lv, "tags": hits} for e, (lv, hits) in judged.items()},
             "linked_changed": [k for k, v in linked.items() if abs(v) >= CHANGED], "linked_unchanged": [k for k, v in linked.items() if abs(v) < CHANGED],
             # 진동·베어링(D14b, mech_keys)은 회로 해를 따르는 회로 설비 태그다
+            # 공장 물질·열수지(트윈-4)로 공급 유량비를 따르는 회로(CDU P-8303A·F-8201)는 회로 밖이어도 함께 움직인다
             "outside_changed": sorted("/".join(k) for k in got if got[k] != base[k] and k not in a.tag_keys
+                                      and k not in follow_keys(physics)
                                       and k not in getattr(a, "mech_keys", set()) and k not in own),
             "residuals": {"mass_kg_s": state.mass_residual_kg_s, "pump_pa": state.pump_pressure_residual_pa,
                           "branch_pa": max(abs(b.pressure_residual_pa) for b in state.branches)},

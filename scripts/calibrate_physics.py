@@ -48,7 +48,7 @@ class Design:
     booster_efficiency: float
     product_length: float          # 헤더 → 후속 펌프 등가 배관 m
     other_length: float            # 다른 등가 분기 m
-    tail_length: float             # 후속 펌프 토출 배관 m
+    tail_length: float             # 후속 펌프 토출 배관 m (HOU·RFCC 는 3D 경로 길이, scripts/pipes_3d.py 2026-11-30)
     velocity: float                # 배관 지름 선정용 설계 유속 m/s
     other_outlet_fraction: float   # 다른 분기 출구압 = 후속 흡입압 + f × (헤더압 − 후속 흡입압)
     tail_drop_fraction: float      # 후속 토출 배관 강하 = f × 후속 펌프 차압
@@ -72,13 +72,13 @@ DESIGN = {
     # HOU: VGO 원료 → 고압 반응부 → 분리·분별 → 미전환유 순환 펌프. 반응·분리 압력 강하를 등가 저항 하나로 본다.
     "hou": Design("P-2101", "P-2101-S2", "series", "P-2701", drum=True, density=900, speed=3580, booster_speed=3560, shutoff_ratio=1.18,
                   booster_shutoff_ratio=1.12, efficiency=0.68, booster_efficiency=0.70, product_length=260,
-                  other_length=90, tail_length=60, velocity=2.2, other_outlet_fraction=0.12,
+                  other_length=90, tail_length=45.426, velocity=2.2, other_outlet_fraction=0.12,
                   tail_drop_fraction=0.08, efficiency_loss=0.18, valve_opening_loss=0.55,
                    feed_temp_k=423.15, feed_npshr_m=6.5, feed_margin=3.0, booster_npshr_m=3.5, booster_margin=2.0),
     # RFCC: 상압잔사 원료 → 라이저 반응기 → 주 분류탑 → 탑정 환류 펌프. 분해·기화는 계산하지 않는다.
     "rfcc": Design("P-1101A", "P-1101B", "parallel", "P-1303A", drum=True, density=940, speed=3560, booster_speed=3560, shutoff_ratio=1.22,
                    booster_shutoff_ratio=1.18, efficiency=0.72, booster_efficiency=0.66, product_length=180,
-                   other_length=70, tail_length=50, velocity=2.0, other_outlet_fraction=0.20,
+                   other_length=70, tail_length=35.646, velocity=2.0, other_outlet_fraction=0.20,
                    tail_drop_fraction=0.15, efficiency_loss=0.20, valve_opening_loss=0.60,
                    feed_temp_k=473.15, feed_npshr_m=5.0, feed_margin=2.5, booster_temp_k=313.15, booster_npshr_m=3.0, booster_margin=2.2),
     # RHDS: 상압잔사 원료 → 고압 반응부 → 분리 → 분별탑 → 고온 잔사유 이송 펌프(4극 저속).

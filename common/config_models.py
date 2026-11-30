@@ -474,6 +474,9 @@ class RuntimeConfig(StrictModel):
     physics_general: bool = False
     # 일반 모드 CDU 경유 제품 측 합성 완충(PU-D6 모델)을 실시간 생성에도 쓴다. 기본 꺼짐(2026-11-27 D13 보강, simulator.dynamic_buffer.LiveBuffer)
     dynamic_buffer: Path | None = None
+    # 물리 계산 온도 태그의 1차 지연 시정수(초, 신호 이름별, synthetic 2026-11-30). 금속·가스가 데워지고 식는 시간을 흉내 낸다.
+    # 비어 있으면 지연 없음(이전 동작). 예: {bearing_temp: 300, discharge_temp: 30}. 경험 효과(고장 단계 효과)에는 걸지 않는다.
+    thermal_lag_sec: dict[str, float] = Field(default_factory=dict)
     # 정상 잡음을 Nelson 규칙 1~3 위반 없이 고른다(억제 표집, D3). false 면 거르지 않는다 — 학습·오탐률 평가용 (2026-11-20)
     quiet_normal: bool = True
 

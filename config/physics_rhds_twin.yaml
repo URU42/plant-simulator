@@ -18,6 +18,7 @@ scenarios:
   C-3101: [CC-FOULING, CC-SUCTION-RESTRICTION]
   M-3102: [OP-LOAD-CHANGE]
   M-3101: [OP-LOAD-CHANGE]
+  GB-3101: [GB-LUBE-WEAR]          # 기어박스 윤활 열화·치면 마모를 압축기 회로가 물리로 푼다(트윈-3, 2026-11-30)
 scenario_exclusions:
   P-3102/PM-SUCTION-HOT: "흡입 유체 온도 상승의 증기압·NPSH 영향을 이 결합 회로가 계산하지 않아(캐비테이션 모델 없음) 일부만 물리로 표현됩니다. 트윈에서 주입하지 않습니다."
 # 정상 흔들림의 원인 변동(정상값 대비 표준편차, synthetic 2026-11-26): scripts/calibrate_noise.py. 입력 펌프 두 대의 유량·압력이 나눠 갖는다.

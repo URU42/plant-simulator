@@ -96,6 +96,8 @@ class CompressorResult:
     pressure_residual_pa: float
     wear: float = 0.0               # 오염 크기(진동·베어링 모델 입력, D14b)
     speed_ratio: float = 1.0
+    lube: float = 0.0               # 축 사슬 기어박스 윤활 열화(0~1, 트윈-3). 기체 계산에는 쓰지 않는다
+    gear: float = 0.0               # 축 사슬 기어박스 치면 마모(0~1, 트윈-3)
 
 
 class CompressorCase(StrictModel):

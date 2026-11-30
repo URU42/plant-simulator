@@ -19,3 +19,7 @@ instrument_faults:
   dropout: { per_plant_per_day: 3, min_sec: 10, max_sec: 300 }       # 공장당 하루 3회, 설비 하나의 모든 태그가 10초~5분 빠짐
 physics: physics_cdu_twin.yaml   # 일반 모드도 같은 회로를 푼다 (PU-D5a, 2026-11-25)
 physics_general: true              # 회로가 계산하지 않는 경험 효과·흐름 그래프 전파는 유지. 트윈 아님
+# 물리 온도 태그 1차 지연(초, synthetic 2026-11-30): 베어링은 금속이 데워지는 데 수 분, 압축기 가스 온도는 수십 초 걸린다고 가정
+thermal_lag_sec: { bearing_temp: 300, discharge_temp: 30, suction_temp: 30, oil_temp: 120 }
+# 실시간 완충(합성 완충 용기, 2026-11-30 트윈-2): 후속 펌프 유량·토출압·전류가 용기 액위 제어를 거쳐 늦게 따라간다
+dynamic_buffer: dynamic_cdu_buffer.yaml

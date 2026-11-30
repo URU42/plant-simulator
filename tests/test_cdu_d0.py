@@ -45,7 +45,7 @@ CIRCUIT_EQUIPMENT = {"P-8101A", "P-8101B", "P-8401A", "P-8303A", "F-8201"}
 @pytest.fixture
 def cdu(config_dir):
     plant = load_plant(config_dir / "plant_cdu.yaml")
-    runtime = load_runtime(config_dir / "runtime_cdu.yaml").model_copy(update={"physics": config_dir / "physics_cdu_twin.yaml", "physics_general": False})
+    runtime = load_runtime(config_dir / "runtime_cdu.yaml").model_copy(update={"physics": config_dir / "physics_cdu_twin.yaml", "physics_general": False, "dynamic_buffer": None})
     physics = load_physics(plant, runtime.physics)
     storage = Storage(":memory:")
     seed_master(storage, plant)
@@ -164,7 +164,7 @@ def test_each_scenario_injects_rises_stops_repairs_and_recovers(cdu, config_dir,
     slow = mode == "PM-SUCTION-HOT"                               # 흡입 온도 파라미터는 300초 동안 회복한다
     assert (states[560][index] == normal_states[index]) != slow and states[640][index] == normal_states[index], "회복"
     for i, state in enumerate(states[300]):                       # 다른 회로는 다시 풀지 않는다
-        if i != index:
+        if i != index and i not in physics.follow:               # 물질·열수지로 공급 유량비를 따르는 회로(트윈-4)는 뺀다
             assert state == normal_states[i]
     # 생성기 표본: 물리 태그는 해의 중심값 변화만큼, 경험 효과를 중복하지 않는다.
     window = lambda gen, s: gen.generate(START + timedelta(seconds=s - 1), START + timedelta(seconds=s + 1))
@@ -179,7 +179,8 @@ def test_each_scenario_injects_rises_stops_repairs_and_recovers(cdu, config_dir,
         assert generated[tag] - nominal[tag] == pytest.approx(delta, abs=1.001 * 10 ** -decimals[tag]), tag
         moved += abs(delta) > 10 ** -decimals[tag]
     assert moved >= 2, "시나리오가 물리 태그를 움직여야 한다"
-    for key in physics.tag_keys - owner.tag_keys:                  # 다른 회로 물리 태그는 그대로
+    follow = {k for i in physics.follow for k in physics.adapters[i].tag_keys}      # 공급 유량비를 따르는 회로(트윈-4)
+    for key in physics.tag_keys - owner.tag_keys - follow:         # 다른 회로 물리 태그는 그대로
         assert generated[key] == nominal[key], key
     recovered = at(window(PlantGenerator(plant, runtime, book), 650), 650)
     base = at(window(PlantGenerator(plant, runtime), 650), 650)
@@ -215,7 +216,7 @@ def test_circuits_are_isolated_for_concurrency(cdu):
 
 def test_cdu_control_api_with_bundle(config_dir, tmp_path):
     path = tmp_path / "runtime.yaml"
-    runtime = load_runtime(config_dir / "runtime_cdu.yaml").model_copy(update={"physics": config_dir / "physics_cdu_twin.yaml", "physics_general": False})
+    runtime = load_runtime(config_dir / "runtime_cdu.yaml").model_copy(update={"physics": config_dir / "physics_cdu_twin.yaml", "physics_general": False, "dynamic_buffer": None})
     path.write_text(runtime.model_dump_json(), encoding="utf-8")
     app = create_single_app(config_dir / "plant_cdu.yaml", path, ":memory:",
                             settings=Settings(with_simulators=False, ingest_token="local-test"))

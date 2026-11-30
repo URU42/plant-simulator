@@ -29,7 +29,7 @@ from common.message import Sample
 from common.nelson import NelsonState, zscore
 from simulator.fault import HELD, MAX_RECOVERY_SEC, FaultEvent, TagPlan, boosted, event_tag_effect, factor_gain, plan
 from simulator.instrument import InstrumentEvent, InstrumentSchedule
-from simulator.physics_adapter import load_physics
+from simulator.physics_adapter import load_physics, _outflow
 
 RHO = 0.12                  # 개별 잡음 AR(1) 계수
 RHO_TEMP = 0.25             # 온도 신호의 AR(1) 계수
@@ -80,6 +80,9 @@ def additive_value(d: Derive, xs: list[float], at: list[float], ref: list[float]
     a = [x if i in first else x0 for i, x, x0 in zip(d.inputs, xs, at)]
     b = [x0 if i in first else x for i, x, x0 in zip(d.inputs, xs, at)]
     return d.value(a, ref, ref_out) + d.value(b, ref, ref_out) - d.value(at, ref, ref_out)
+
+
+LAG_SNAP_SIGMA = 0.1      # 온도 지연의 남은 차이가 이보다 작으면(σ 배수) 목표값으로 맞춘다 (2026-11-30)
 
 
 class _Tag:
@@ -143,15 +146,23 @@ class PlantGenerator:
         self.runtime = runtime
         self.source = source or NoEvents()
         self.physics = load_physics(plant, runtime.physics, runtime.physics_general) if runtime.physics is not None else None
+        if self.physics is not None and "I6" in interactions_off:     # 물리식의 윤활 × 치면 마모 배율도 끈다(트윈-3)
+            for a in getattr(self.physics, "adapters", [self.physics]):
+                if hasattr(a, "lube_gear_gain"):
+                    a.lube_gear_gain = 0.0
         self.buffer, self._buffer_index = None, None
-        if runtime.dynamic_buffer is not None and self.physics is not None:
+        if runtime.dynamic_buffer is not None and self.physics is not None and runtime.physics_general:   # 설정 검증과 같은 규칙(일반 모드만)
             from simulator.dynamic_buffer import LiveBuffer
             adapters = getattr(self.physics, "adapters", [self.physics])
             from simulator.physics_adapter import PhysicsAdapter
             self._buffer_index = next(i for i, a in enumerate(adapters) if isinstance(a, PhysicsAdapter))
+            self._buffer_branch = adapters[self._buffer_index].case.downstream_branch
             normal = adapters[self._buffer_index].solve()
             self.buffer = LiveBuffer(runtime.dynamic_buffer, plant.plant.plant_id.split("-", 1)[1].lower(),
                                      sum(u.flow_m3_s for u in normal.units))
+            product0 = next(b for b in normal.branches if b.branch_id == self._buffer_branch)
+            if abs(_outflow(product0) - self.buffer.model.q0) > 1e-9 * self.buffer.model.q0:
+                raise ValueError("실시간 완충의 정상 유출이 회로 정상 해의 후속 펌프 유량과 다릅니다.")
         self.equipment = plant.equipment_for_units(runtime.units)
         self.control = plant.control_by_key()
         by_id = plant.equipment_by_id()
@@ -193,6 +204,13 @@ class PlantGenerator:
         self._restore: tuple[int | None, int] | None = None     # (복원 뒤 첫 시각의 KST 날짜, 그 epoch). 날짜 None = 첫 창 대기
         cfg = runtime.instrument_faults
         self.instrument = InstrumentSchedule(plant, cfg, runtime.seed, runtime.sample_interval_sec) if cfg.enabled else None
+        # 온도 1차 지연(2026-11-30): 물리 중심값만 늦춘다. 상태는 생성 구간을 넘어 이어진다(시각이 되돌아가면 처음부터).
+        bad = [s for s, tau in runtime.thermal_lag_sec.items() if not tau > 0]
+        if bad:
+            raise ValueError(f"thermal_lag_sec 시정수는 0보다 커야 합니다: {bad}")
+        self._lag_tau = {(e.equip_id, t.tag_id): runtime.thermal_lag_sec[t.signal]
+                         for e in self.equipment for t in e.tags if t.signal in runtime.thermal_lag_sec}
+        self._lagged: dict[TagKey, tuple[int, float]] = {}
         self._sent: dict[TagKey, float] = {}       # 태그별 마지막으로 보낸 값 (고착이 붙잡는 값)
         self._held: dict[str, float] = {}          # 고착 사건별 붙잡은 값
 
@@ -240,10 +258,12 @@ class PlantGenerator:
                 states = self.physics.state(ep, plans)
                 for key, center in self.physics.sensor_centers(states).items():
                     centers[key][ep] = self.control[key][0] + (center - normal[key])    # 정상 해의 보정 잔차(최대 0.002σ)를 뺀다
-                if self.buffer is not None:       # 완충을 거친 후속 펌프 값(유량·토출압·전류)으로 바꾼다
+                if self.buffer is not None:       # 후속 펌프 값(유량·토출압·전류)에 용기를 거친 시간 차이만 더한다(2026-11-30 트윈-2)
                     st = states[self._buffer_index] if isinstance(states, list) else states
-                    for key, value in self.buffer.advance(ep, sum(u.flow_m3_s for u in st.units)).items():
-                        centers[key][ep] = value
+                    product = next(b for b in st.branches if b.branch_id == self._buffer_branch)
+                    for key, delta in self.buffer.deviation(ep, _outflow(product)).items():
+                        centers[key][ep] += delta
+            self._thermal_lag(centers, epochs)
         values: dict[TagKey, dict[int, float]] = {k: {} for k in self._recorded}    # 구동기 speed·계산 입력의 시각별 값
         columns: dict[TagKey, list[Sample]] = {}
         if self._linked is not None:
@@ -273,6 +293,24 @@ class PlantGenerator:
                         continue
                 rows[i].append(s)
         return [s for r in rows for s in r]
+
+    def _thermal_lag(self, centers: dict[TagKey, dict[int, float]], epochs: range) -> None:
+        """y ← y + (x − y)·(1 − e^(−Δt/τ)). 첫 시각(또는 시각이 되돌아간 경우)은 지연 없이 x 에서 시작한다.
+        남은 차이가 잡음의 0.1σ 아래면 x 로 맞춘다(지수 감쇠는 0 에 닿지 않아 회복 시각을 정할 수 없다. 화면에서는 보이지 않는 크기)."""
+        for key, tau in self._lag_tau.items():
+            series = centers.get(key)
+            if not series:
+                continue
+            snap = LAG_SNAP_SIGMA * self.control[key][1]
+            last = self._lagged.get(key)
+            for ep in epochs:
+                x = series[ep]
+                y = x if last is None or ep <= last[0] else last[1] + (x - last[1]) * (1 - math.exp(-(ep - last[0]) / tau))
+                if abs(y - x) < snap:
+                    y = x
+                series[ep] = y
+                last = (ep, y)
+            self._lagged[key] = last
 
     def _measure(self, s0: int, s1: int):
         """이 창의 계측 이상을 보내는 표본에 입히는 함수 (꺼져 있으면 None). 표본을 바꾸거나, 누락이면 None 을 돌려준다."""

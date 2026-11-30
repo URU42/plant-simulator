@@ -89,6 +89,8 @@ def test_circuit_change_does_not_move_equipment_outside_the_circuit(plant):
         r = calc(plant, causes=[{"parameter": f"{owner}/{name}", "value": 0.95}])
         # 결합 회로 유량이 바뀌면 고정 분배 대용모델로 하류 단일 펌프 회로만 함께 움직인다(M2, 2026-11-26)
         split = {c.adapters[s].primary for s, src in c.split_from.items() if src == a.circuits()[0]["id"]}
+        # 공장 열수지(트윈-4, 2026-11-30): 가열로 공기 팬도 공급 유량비를 따라 움직인다
+        split |= {c.adapters[s].primary for s, src in c.heat_from.items() if src == a.circuits()[0]["id"]}
         assert {k[0] for k in changed(r)} <= set(a.roles) | split, a.primary
         for b in r["circuits"]:
             assert abs(b["mass_residual_kg_s"]) < 1e-6

@@ -70,7 +70,8 @@ def test_one_pump_stop_is_buffered_at_first():
     run = RUNS["sustained"]
     at = {s["t_sec"]: s for s in run["samples"]}
     assert at[300]["product_in_m3_h"] == pytest.approx(MODEL.alpha * at[300]["feed_m3_h"])
-    assert at[290]["product_in_m3_h"] - at[300]["product_in_m3_h"] > 80
+    # 정지 순간 입력 쪽은 모터 감속 시정수(transition_sec 5초)로 내려간다(2026-11-30 트윈-2): 즉시 계단이 아니고 30초 안에 끝난다
+    assert 0 < at[290]["product_in_m3_h"] - at[300]["product_in_m3_h"] < 80 < at[290]["product_in_m3_h"] - at[330]["product_in_m3_h"]
     assert MU - at[360]["tags"]["FI-8401A"] < 10
     seg = run["segments"][1]
     assert seg["instant"]["FI-8401A"] == pytest.approx(198.89, abs=0.05)       # M1 즉시 등가 전파
@@ -79,7 +80,7 @@ def test_one_pump_stop_is_buffered_at_first():
 def test_short_reduction_does_not_alarm_the_product_pump():
     run = RUNS["short"]
     assert first(run, "FI-8401A", "warn") is None and first(run, "FI-8401A", "alarm") is None
-    assert first(run, "FI-P8101B-A", "alarm") == 300                          # 정지 펌프 자신은 즉시 경보
+    assert 300 <= first(run, "FI-P8101B-A", "alarm") <= 310                   # 정지 펌프 자신은 감속(5초) 뒤 곧바로 경보
     assert min(flows(run)) > 151
 
 
