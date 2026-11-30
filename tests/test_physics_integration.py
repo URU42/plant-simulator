@@ -252,3 +252,23 @@ def test_simulation_observations_returns_only_bounded_observations(coupled, conf
             (START + timedelta(seconds=second)).astimezone(timezone.utc) for second in (9, 10)
         }
         assert sum(len(asset['tags']) for asset in client.get('/plant/equipment').json()) == 46
+
+
+def test_generator_reuses_exact_hydraulic_centers_across_windows(coupled, monkeypatch):
+    plant, runtime, _, book = coupled
+    generator = PlantGenerator(plant, runtime, book)
+    physics = generator.physics
+    project = physics.sensor_centers
+    projections = []
+
+    def count_projection(state):
+        projections.append(state.pump_flow_m3_s)
+        return project(state)
+
+    monkeypatch.setattr(physics, "sensor_centers", count_projection)
+    _samples(generator, 0, 60)
+    _samples(generator, 60, 120)
+    assert len(projections) == 1
+    book.inject("P-8101A", "PM-SUCTION-LOSS", EPOCH + 120, 10)
+    _samples(generator, 120, 130)
+    assert any(flow < projections[0] for flow in projections[1:])

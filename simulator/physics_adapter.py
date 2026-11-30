@@ -1,7 +1,9 @@
 """CDU 유압 회로의 계산값을 기존 태그와 고장 사건에 연결한다."""
+from collections.abc import Mapping
 from functools import lru_cache
 from itertools import product
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated
 
 from pydantic import Field
@@ -73,6 +75,7 @@ class PhysicsAdapter:
             self.keys[eid] = {t.signal: (eid, t.tag_id) for t in tags}
         self.tag_keys = {key for keys in self.keys.values() for key in keys.values()}
         self._solve_cached = lru_cache(maxsize=256)(self._solve)
+        self._centers_cached = lru_cache(maxsize=256)(self._centers)
 
     def tag_plan(self, mode: FaultMode, equip_id: str) -> dict[TagKey, TagPlan]:
         """기존 경험 태그는 유지하고, 물리 태그는 장부에 물리 적용으로 표시한다."""
@@ -89,14 +92,25 @@ class PhysicsAdapter:
                 and (params := hydraulic_plan(event.mode))]
 
     def state(self, epoch: int, plans: ParameterPlans) -> NetworkResult:
+        return self.solve(*self._parameters(epoch, plans))
+
+    def centers_at(self, epoch: int, plans: ParameterPlans) -> Mapping[TagKey, float]:
+        """같은 유압 입력의 계측 중심값을 공정 시각과 무관하게 재사용한다."""
+        return self._centers_cached(*self._parameters(epoch, plans))
+
+    @staticmethod
+    def _parameters(epoch: int, plans: ParameterPlans) -> tuple[float, float, float]:
         amounts: dict[HydraulicParameter, float] = {}
         for event, parameters in plans:
             for name, tp in parameters.items():
                 # 사건이 겹쳐도 검증한 동일 파라미터의 최대 이상 크기를 넘기지 않는다.
                 amount, _ = event_tag_effect(tp, event, epoch)
                 amounts[name] = max(amounts.get(name, 0.0), min(1.0, amount))
-        return self.solve(amounts.get("strainer_blockage", 0.0), amounts.get("impeller_wear", 0.0),
-                          amounts.get("valve_restriction", 0.0))
+        return (amounts.get("strainer_blockage", 0.0), amounts.get("impeller_wear", 0.0),
+                amounts.get("valve_restriction", 0.0))
+
+    def _centers(self, clog: float, wear: float, restriction: float) -> Mapping[TagKey, float]:
+        return MappingProxyType(self.sensor_centers(self.solve(clog, wear, restriction)))
 
     def solve(self, clog: float, wear: float, restriction: float) -> NetworkResult:
         return self._solve_cached(clog, wear, restriction)

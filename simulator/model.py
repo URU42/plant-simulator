@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import math
 import zlib
+from collections.abc import Iterable
 from datetime import date, datetime
 from functools import lru_cache
+from itertools import repeat
 from typing import Protocol
 
 import numpy as np
@@ -127,6 +129,8 @@ class PlantGenerator:
                 t.ref = ([design[k].control.mean for k in t.inputs], design[t.key].control.mean)
         plain = [t for t in self.tags if t.driver is None and t.derive is None]
         self._order = plain + [t for t in self.tags if t.driver is not None] + [t for t in self.tags if t.derive is not None]
+        self._physics_tags = tuple(t for t in self.tags if self.physics is not None and t.key in self.physics.tag_keys)
+        self._physics_intervals = {t.interval for t in self._physics_tags}
         self._recorded = {t.driver for t in self.tags if t.driver is not None} | {k for t in self.tags for k in t.inputs}
         self._plans: dict[str, dict[TagKey, TagPlan]] = {}      # event_id → 태그별 적용
         self._restore: tuple[int | None, int] | None = None     # (복원 뒤 첫 시각의 KST 날짜, 그 epoch). 날짜 None = 첫 창 대기
@@ -167,13 +171,19 @@ class PlantGenerator:
 
         events = self.source.external(s0 - MAX_RECOVERY_SEC, s1)
         active = self._active(events)
-        centers: dict[TagKey, dict[int, float]] = {}
-        if self.physics is not None and self.physics.tag_keys.intersection(t.key for t in self.tags):
+        centers: dict[TagKey, Iterable[float]] = {}
+        if self.physics is not None and self._physics_tags:
             plans = self.physics.parameter_plans(events)
-            centers = {key: {} for key in self.physics.tag_keys}
-            for ep in epochs:
-                for key, center in self.physics.sensor_centers(self.physics.state(ep, plans)).items():
-                    centers[key][ep] = center
+            if plans:
+                times = epochs if self.runtime.sample_interval_sec in self._physics_intervals else (
+                    sorted({epochs[i] for interval in self._physics_intervals for i in positions[interval]})
+                )
+                projections = {ep: self.physics.centers_at(ep, plans) for ep in times}
+                centers = {t.key: [projections[epochs[i]][t.key] for i in positions[t.interval]]
+                           for t in self._physics_tags}
+            else:
+                nominal = self.physics.centers_at(s0, plans)
+                centers = {t.key: repeat(nominal[t.key], len(positions[t.interval])) for t in self._physics_tags}
         values: dict[TagKey, dict[int, float]] = {k: {} for k in self._recorded}    # 구동기 speed·계산 입력의 시각별 값
         columns: dict[TagKey, list[Sample]] = {}
         for t in self._order:
@@ -241,7 +251,7 @@ class PlantGenerator:
 
     def _series(self, t: _Tag, pos: list[int], epochs: range, stamps: list[datetime], active, everything,
                 copy: dict[int, float] | None, record: dict[int, float] | None,
-                centers: dict[int, float] | None = None) -> list[Sample]:
+                centers: Iterable[float] | None = None) -> list[Sample]:
         """한 태그의 이 창 표본. active 는 이 태그, everything 은 모든 태그의 사건 적용(교호작용의 by 태그를 볼 때). copy 는 구동기 speed 의 시각별 z, record 는 이 태그 값을 시각별로 적어 둘 곳(구동기·계산 입력)."""
         mu, sg, d, rho, scale, load, own = t.mu, t.sigma, t.decimals, t.rho, t.scale, t.load, t.own
         safe, bounds, push, normal = self._safe(t), t.nelson.bounds, t.nelson.push, t.normal
@@ -251,10 +261,9 @@ class PlantGenerator:
         factor, fday = None, None
         ep_prev = t.ep
         out: list[Sample] = []
-        for i in pos:
+        for i, center in zip(pos, centers if centers is not None else repeat(mu, len(pos)), strict=True):
             ep = epochs[i]
             day = self._day(t, ep)
-            center = centers[ep] if centers is not None else mu
             fx, quiet = _effect(active, ep, everything)
             if copy is not None and ep in copy:
                 z = copy[ep]
@@ -295,7 +304,7 @@ class PlantGenerator:
 
     def _derived(self, t: _Tag, pos: list[int], epochs: range, stamps: list[datetime], active, everything,
                  ins: list[dict[int, float]], record: dict[int, float] | None,
-                 centers: dict[int, float] | None = None) -> list[Sample]:
+                 centers: Iterable[float] | None = None) -> list[Sample]:
         """계산 태그의 이 창 표본: 그 시각 입력 값의 계산식 + 자체 잡음(iid) + 효과. 자체 잡음만 TRIES 번 다시 뽑고,
         못 찾으면 마지막 값을 쓴다 (입력이 정한 몫은 바꿀 수 없어 위반 0 을 보장하지 않는다)."""
         mu, sg, d, noise, value = t.mu, t.sigma, t.decimals, t.derive.noise_sigma, t.derive.value
@@ -303,12 +312,12 @@ class PlantGenerator:
         safe, push, normal = self._safe(t), t.nelson.push, t.normal
         equip_id, tag_id = t.key
         out: list[Sample] = []
-        for i in pos:
+        for i, hydraulic_center in zip(pos, centers if centers is not None else repeat(None, len(pos)), strict=True):
             ep = epochs[i]
             self._day(t, ep)
             fx, quiet = _effect(active, ep, everything)
-            base = centers[ep] if centers is not None else value([x[ep] for x in ins], ref, ref_out)
-            center = base if centers is not None else mu
+            base = hydraulic_center if hydraulic_center is not None else value([x[ep] for x in ins], ref, ref_out)
+            center = hydraulic_center if hydraulic_center is not None else mu
             total = fx == 0.0 or quiet
             for _ in range(TRIES):
                 n = noise * normal()
