@@ -63,7 +63,7 @@ def build(diag: Path) -> tuple[list[str], list[str]]:
     problems: list[str] = []
     out = ["# 플랜트 물리 회로 ↔ 온톨로지·3D 매핑 (D1)", "",
            "작성 기준일 2026-11-24 · `scripts/twin_ontology_mapping.py` 생성. AI 편집 정리본이며 팀 승인 문서가 아니다. "
-           "키는 원본 그대로 쓴다: 설비 `plant_id/equip_id`, 태그 `plant_id/equip_id/tag_code`. 물리 파라미터는 synthetic assumption 이다.", "",
+           "키는 원본 그대로 쓴다: 설비 `plant_id_equip_id`, 태그 `plant_id_equip_id/tag_code`. 물리 파라미터는 synthetic assumption 이다.", "",
            "| 플랜트 | 대상 Unit | 회로 | 설비 | 물리 태그 | 제외 설비 |", "| --- | --- | --- | --- | --- | --- |"]
     detail: list[str] = []
     for key in PLANTS:
@@ -87,7 +87,7 @@ def build(diag: Path) -> tuple[list[str], list[str]]:
         for adapter in adapters:
             for (eid, tag_id) in sorted(adapter.tag_keys):
                 t = tags[(eid, tag_id)]
-                akey, tkey = f"{pid}/{eid}", f"{pid}/{eid}/{tag_id}"
+                akey, tkey = f"{pid}_{eid}", f"{pid}_{eid}/{tag_id}"
                 srow, crow = sensors.get(tkey), csv_rows.get((pid, eid, tag_id))
                 node = nodes.get(eid)
                 msensor = next((s for s in (node or {}).get("sensors", []) if s["id"] == tag_id), None)
@@ -130,10 +130,10 @@ def build(diag: Path) -> tuple[list[str], list[str]]:
                               f"(경계: {case.suction_node}·{case.discharge_node}, 온톨로지 간선 "
                               f"`{edge_ids.get((case.equip_id, case.discharge_node)) or edge_ids.get((case.suction_node, case.equip_id)) or '없음(virtual 경계)'}`)")
             detail.append("")
-        detail += ["제외 설비와 사유:", ""] + [f"- `{pid}/{eid}`: {reason}" for eid, reason in sorted(bundle.exclusions.items())] + [""]
+        detail += ["제외 설비와 사유:", ""] + [f"- `{pid}_{eid}`: {reason}" for eid, reason in sorted(bundle.exclusions.items())] + [""]
         for eid in equipment:
             if eid not in bundle.roles and eid not in bundle.exclusions:
-                problems.append(f"{pid}/{eid}: 회로에도 제외 목록에도 없음")
+                problems.append(f"{pid}_{eid}: 회로에도 제외 목록에도 없음")
     out += ["", "모든 압력은 내부 계산에서 절대압 Pa, 유량 m³/s 다. 가상 요소는 `virtual:` 키로만 쓰고 온톨로지·센서로 만들지 않는다.", ""]
     out += detail
     out += ["## 대조 결과", "", "불일치 없음." if not problems else "\n".join(f"- {p}" for p in problems)]

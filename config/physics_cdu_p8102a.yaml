@@ -1,8 +1,8 @@
-# synthetic assumption: PL-CDU P-8102A 단일 펌프 회로(탈염 세정수), 정적 계산(M1) 전용.
+# synthetic assumption: CDU P-8102A 단일 펌프 회로(탈염 세정수), 정적 계산(M1) 전용.
 # scripts/calibrate_calc_singles.py 로 생성. 정상 해는 마스터 운전점 μ 를 재현한다. 수집기 트윈은 읽지 않는다.
 # 물성·곡선·배관·경계압은 합성 설계 선택이며 현장 자료가 아니다. 탑·드럼 수력과 순환 루프는 계산하지 않는다.
 #   흡입압 태그 없음: 흡입 경계 게이지압 2 은 가정값
-plant_id: PL-CDU
+plant_id: CDU
 unit_id: UNIT-CDU-02
 equip_id: P-8102A
 kind: pump

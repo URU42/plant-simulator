@@ -70,7 +70,7 @@ def pump_p8303a() -> tuple[dict, dict]:
 
     def config(b: float, strainer: float, head_loss: float) -> dict:
         return {
-            "plant_id": "PL-CDU", "unit_id": "UNIT-CDU-06", "equip_id": "P-8303A", "kind": "pump",
+            "plant_id": "CDU", "unit_id": "UNIT-CDU-06", "equip_id": "P-8303A", "kind": "pump",
             "provenance": "synthetic assumption", "suction_node": "AT", "discharge_node": "virtual:residue-boundary",
             "atmospheric_pa": ATM, "density_kg_m3": rho, "source_abs_pa": source, "outlet_abs_pa": outlet,
             "machine": {"reference_speed_rpm": 3560, "speed_rpm": 3560, "rated_flow_m3_s": q0,
@@ -111,7 +111,7 @@ def fan_f8201() -> tuple[dict, dict]:
 
     def config(strainer: float) -> dict:
         return {
-            "plant_id": "PL-CDU", "unit_id": "UNIT-CDU-03", "equip_id": "F-8201", "kind": "fan",
+            "plant_id": "CDU", "unit_id": "UNIT-CDU-03", "equip_id": "F-8201", "kind": "fan",
             "provenance": "synthetic assumption", "suction_node": "virtual:ambient-air", "discharge_node": "HT",
             "atmospheric_pa": ATM, "density_kg_m3": rho, "flow_reference_density_kg_m3": NORMAL_AIR_DENSITY,
             "source_abs_pa": ATM, "outlet_abs_pa": outlet,

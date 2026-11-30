@@ -8,7 +8,7 @@
 - **모델**: physical = 물리 회로 해가 압력·유량·전류·차압 태그를 정함, empirical = 기존 경험 신호(이 트윈에서 주입하지 않음).
 - **검증**: CDU 는 D0 브라우저 E2E·비공개 DB 감사. HOU·RFCC·RHDS·VRDS 는 D1·D2-A(생성기·고장 엔진 결합 시험)·D2-B(OpenModelica, NPSH 포함)를 통과했고, 강화된 D0 기준으로 다시 실행한 D3·D4 재검증에서 다섯 플랜트 브라우저 E2E·비공개 DB 감사를 통과했다([plant-twin-d4.md](plant-twin-d4.md) "재검증" 절). CDU 지원 시나리오도 같은 D4 재검증에서 다시 통과했다. 오전 D4 기록(이전 D0 기준)은 판정에 쓰지 않는다.
 
-## CDU (PL-CDU)
+## CDU (CDU)
 
 회로: `coupled:P-8101A` P-8101A → DS → HX → HT → AT → P-8401A; `single:P-8303A` AT → P-8303A → virtual:residue-boundary; `single:F-8201` virtual:ambient-air → F-8201 → HT
 
@@ -29,7 +29,7 @@
 | P-8401A | downstream `coupled:P-8101A` | PM-SUCTION-LOSS | 예 | physical | P-8101A | D0 E2E·감사 통과; 경보 FI-8401A; 연결 영향 3 |  |
 | P-8401A | downstream `coupled:P-8101A` | PM-IMPELLER-WEAR | 예 | physical | P-8101A | D0 E2E·감사 통과; 한계 미교차; 연결 영향 0; 손상 유지→수리 |  |
 
-## HOU (PL-HOU)
+## HOU (HOU)
 
 회로: `coupled:P-2101` P-2101 → MIX → HX → FURN → REACT → HX → SEP → STRIP → FRAC → P-2701
 
@@ -49,7 +49,7 @@
 | P-2701 | downstream `coupled:P-2101` | PM-SUCTION-LOSS | 예 | physical | P-2101 | D2-A 생성기 시험·D2-B Modelica·D4 브라우저 E2E·DB 감사 통과 |  |
 | P-2701 | downstream `coupled:P-2101` | PM-IMPELLER-WEAR | 예 | physical | P-2101 | D2-A 생성기 시험·D2-B Modelica·D4 브라우저 E2E·DB 감사 통과 |  |
 
-## RFCC (PL-RFCC)
+## RFCC (RFCC)
 
 회로: `coupled:P-1101A` P-1101A → RX → FR → P-1303A
 
@@ -72,7 +72,7 @@
 | P-1501A | 회로 밖 | PM-SUCTION-LOSS | 아니오 | empirical | — | 주입 차단(UI·서버) | LPG 이송 펌프: 원료 회로와 습가스 압축기(기상)로만 이어져 연결 회로로 풀 수 없고, 독립 회로 경계·검증을 수행하지 않았습니다. |
 | P-1502A | 회로 밖 | PM-SUCTION-LOSS | 아니오 | empirical | — | 주입 차단(UI·서버) | 가솔린 이송 펌프: 원료 회로와 습가스 압축기(기상)로만 이어져 연결 회로로 풀 수 없고, 독립 회로 경계·검증을 수행하지 않았습니다. |
 
-## RHDS (PL-RHDS)
+## RHDS (RHDS)
 
 회로: `coupled:P-3101` P-3101 → MX → HX → HT → RX → HX → SP → FR → P-3102
 
@@ -93,7 +93,7 @@
 | P-3102 | downstream `coupled:P-3101` | PM-IMPELLER-WEAR | 예 | physical | P-3101 | D2-A 생성기 시험·D2-B Modelica·D4 브라우저 E2E·DB 감사 통과 |  |
 | P-3103 | 회로 밖 | PM-SUCTION-LOSS | 아니오 | empirical | — | 주입 차단(UI·서버) | 분별탑 환류 펌프: FR→P-3103→FR 루프와 탑 내부 수력을 계산하지 않으며 전류 태그가 없습니다. |
 
-## VRDS (PL-VRDS)
+## VRDS (VRDS)
 
 회로: `coupled:P-4101` P-4101 → MX → HX → HT → RX → HX → SP → FR → P-4102
 

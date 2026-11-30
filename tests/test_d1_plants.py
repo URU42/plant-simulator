@@ -27,7 +27,7 @@ def test_cli_normal_point_and_balances(key):
     r = out["result"]
     for u in r["units"]:
         assert abs(u["pressure_residual_pa"]) < 1e-4
-    assert out["plant_id"] == f"PL-{key.upper()}" and out["provenance"] == "synthetic assumption"
+    assert out["plant_id"] == key.upper() and out["provenance"] == "synthetic assumption"
     assert abs(r["mass_residual_kg_s"]) < 1e-9 and abs(r["pump_pressure_residual_pa"]) < 1e-4
     assert all(abs(b["pressure_residual_pa"]) < 1e-4 for b in r["branches"])
     assert sum(b["flow_m3_s"] for b in r["branches"]) == pytest.approx(r["total_flow_m3_s"], rel=1e-9)

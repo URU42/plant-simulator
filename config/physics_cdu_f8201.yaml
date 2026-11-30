@@ -1,8 +1,8 @@
-# synthetic assumption: PL-CDU F-8201 단일 팬 회로. scripts/calibrate_single.py 로 생성. 정상 해는 plant_cdu.yaml 운전점 μ 를 재현한다.
+# synthetic assumption: CDU F-8201 단일 팬 회로. scripts/calibrate_single.py 로 생성. 정상 해는 plant_cdu.yaml 운전점 μ 를 재현한다.
 # 물성·곡선·배관·경계압 은 합성 설계 선택이며 현장 자료가 아니다.
 #   inlet_air_temp_k: 298.15
 #   flow_target_nm3h: 82000
-plant_id: PL-CDU
+plant_id: CDU
 unit_id: UNIT-CDU-03
 equip_id: F-8201
 kind: fan

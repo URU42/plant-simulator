@@ -76,7 +76,7 @@ def test_controls_are_isolated_per_plant_and_command_ids_are_scoped(config_dir, 
         assert client.get("/hou/anomalies/active", headers=H).json() == []
         # 관측·SSE·카탈로그에는 사건 ID·정답 분류가 없다. 정답 장부는 토큰이 필요하다.
         catalog = client.get("/hou/simulation/catalog", headers=H).text
-        assert "FM-PL-" not in catalog and '"label"' not in catalog and '"code"' not in catalog
+        assert "FM-HOU-" not in catalog and '"label"' not in catalog and '"code"' not in catalog
         assert client.get("/hou/anomalies").status_code in (401, 403)
         assert client.get("/hou/simulation/catalog").status_code in (401, 403)
         assert client.post("/hou/simulation/control", json={"command_id": "t", "action": "start"}).status_code in (401, 403)

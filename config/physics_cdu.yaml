@@ -1,5 +1,5 @@
 # synthetic assumption: 실제 SK 공장 도면·성능곡선·운전 데이터와 무관한 합성 근사.
-plant_id: PL-CDU
+plant_id: CDU
 unit_id: UNIT-CDU-01
 equip_id: P-8101A
 outlet_node: DS

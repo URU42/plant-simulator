@@ -3,7 +3,7 @@
 #   Qfeed = 결합 회로 입력 유량(병렬은 두 대 합계, 직렬은 1·2단이 같은 유량), alpha = 정상 P-3102 유량 / 정상 Qfeed
 # 수치는 CDU 설정을 옮긴 합성 값이다: 단면적은 설정 액위 2 m 에서 정상 체류 약 5.7분, 밸브 지름은 유량 제곱근 비례.
 provenance: synthetic assumption
-plant_id: PL-RHDS
+plant_id: RHDS
 circuit: coupled:P-3101
 node: FR
 feeds: [P-3101, P-3101-S2]

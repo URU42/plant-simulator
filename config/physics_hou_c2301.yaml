@@ -5,7 +5,7 @@
 #   head_j_kg: 47916.1
 #   system: loop
 compressor:
-  plant_id: PL-HOU
+  plant_id: HOU
   unit_id: UNIT-HOU-03
   equip_id: C-2301
   provenance: synthetic assumption

@@ -1,4 +1,4 @@
-# 구성안: VRDS (감압 잔사유 수첨탈황) (PL-VRDS) — 다중 공장 설계 docs/superpowers/specs/2026-11-09-multi-plant-design.md
+# 구성안: VRDS (감압 잔사유 수첨탈황) — 다중 공장 설계 docs/superpowers/specs/2026-11-09-multi-plant-design.md
 # - 출처: RHDS_VRDS_v3/data/VRDS_*.xlsx 의 `설비 설명`(계층)·`설비 태그`(태그명·설명·단위·정상 기준·경고/알람/정지 상·하한·근거) 시트. 마스터 값은 그대로.
 # - 태그명은 자료의 이름에 설비 종류 문자를 넣어 공장 안에서 고유하게 바꿨다 (P-4101 의 TI-B-4101 → TI-B-P4101). 키는 그대로 (equip_id, tag_id). 한계값·정상 기준·근거는 자료 그대로이며 빈 칸은 적지 않았다.
 # - 알람·정지값은 자료에 없어 CDU·HOU 의 같은 신호 경고→알람→정지 간격을 경고값에 적용했다 (규칙은 limit_basis). 유효숫자 3자리.
@@ -11,7 +11,7 @@
 #   식이 정하는 변동을 그대로 쓴다(물리식 우선, 사용자 확정). μ 는 자료 그대로, σ 는 식만의 변동이 자료 σ 를 넘으면 정상 생성값으로 바꿨다
 #   (자체 잡음 = 자료 σ × 0.3). 자료 σ 이하면 자료 σ 에 맞게 자체 잡음으로 채웠다. RFCC 의 μ±3σ 경고 한계는 새 σ 로 다시 계산했다(2026-11-23 공학 기준값으로 바뀜).
 plant:
-  plant_id: PL-VRDS
+  plant_id: VRDS
   name: "VRDS (감압 잔사유 수첨탈황)"
   config_version: 10                # 2026-11-27 추가 계측(스트레이너·회전수·밸브 개도·이중화 토출·헤더 유량) 반영. 2026-11-26 압축기 구동기 추가. 2026-11-25 PU-D5a: P-4101-S2 추가 (직렬 2단), 바뀐 μ·σ·한계는 limit_basis
   unit_groups:
@@ -177,7 +177,7 @@ equipment:
       - { tag_id: PDI-P4101-STR,
           signal: strainer_dp,
           unit: kPa,
-          description: "흡입 스트레이너 차압 (2026-11-27 추가 계측, synthetic)",
+          description: "흡입 스트레이너 차압",
           limits: { warn_hi: 40, alarm_hi: 80 },
           limit_basis: "가정값: 깨끗한 스트레이너 차압 5 kPa, 경고 40·경보 80 kPa(고압 구간이라 약한 막힘 차압의 약 2배로 둠). 실제 설정값 아님",
           interval_sec: 1,
@@ -187,7 +187,7 @@ equipment:
       - { tag_id: PI-P4101-STR,
           signal: strainer_inlet_pressure,
           unit: "bar(g)",
-          description: "스트레이너 앞 흡입 압력 (2026-11-27 추가 계측, synthetic)",
+          description: "스트레이너 앞 흡입 압력",
           limits: { trip_lo: 2.24, alarm_lo: 2.8, warn_lo: 3.5 },
           limit_basis: "가정값: 같은 설비 흡입 압력(PI-S-P4101)과 같은 한계",
           interval_sec: 1,
@@ -197,7 +197,7 @@ equipment:
       - { tag_id: SI-P4101,
           signal: speed,
           unit: rpm,
-          description: "펌프 회전속도 (2026-11-27 추가 계측, synthetic)",
+          description: "펌프 회전속도",
           limits: { alarm_lo: 3213, warn_lo: 3392 },
           limit_basis: "가정값: 정격 회전수의 95 %·90 %. 실제 설정값 아님",
           interval_sec: 1,
@@ -207,7 +207,7 @@ equipment:
       - { tag_id: PI-D-P4101-D2,
           signal: redundant_discharge_pressure,
           unit: "bar(g)",
-          description: "토출 압력 이중화 전송기 (2026-11-27 추가 계측, synthetic)",
+          description: "토출 압력 이중화 전송기",
           limits: { warn_hi: 87.7, alarm_hi: 91.9, trip_hi: 96.5 },
           limit_basis: "가정값: PI-D-P4101 와 같은 한계",
           interval_sec: 1,
@@ -216,7 +216,7 @@ equipment:
           control: { mean: 84.8072, sigma: 0.260169 } }
   # 합성 추가 (2026-11-25 PU-D5a): 자료에 없는 두 번째 펌프(P-4101 와 직렬 2단). 태그·단위·주기·잡음은 P-4101 를 본떴고 개별 잡음은 seed_key 로 독립이다
   - equip_id: P-4101-S2
-    name: "고압 원료 공급 펌프 2단 (High Pressure Feed Pump Stage 2, 합성 가정)"
+    name: "고압 원료 공급 펌프 2단 (High Pressure Feed Pump Stage 2)"
     type: PM
     unit_id: UNIT-VRDS-01
     tags:
@@ -284,7 +284,7 @@ equipment:
       - { tag_id: PDI-P4101S2-STR,
           signal: strainer_dp,
           unit: kPa,
-          description: "단간(1단 출구 → 2단 흡입) 스트레이너 차압 (2026-11-27 추가 계측, synthetic)",
+          description: "단간(1단 출구 → 2단 흡입) 스트레이너 차압",
           limits: { warn_hi: 1210, alarm_hi: 2420 },
           limit_basis: "가정값: 깨끗한 스트레이너 차압 5 kPa, 경고 1210·경보 2420 kPa(고압 구간이라 약한 막힘 차압의 약 2배로 둠). 실제 설정값 아님 (합성 설비)",
           interval_sec: 1,
@@ -294,7 +294,7 @@ equipment:
       - { tag_id: PI-P4101S2-STR,
           signal: strainer_inlet_pressure,
           unit: "bar(g)",
-          description: "스트레이너 앞 단간(1단 출구 → 2단 흡입) 압력 (2026-11-27 추가 계측, synthetic)",
+          description: "스트레이너 앞 단간(1단 출구 → 2단 흡입) 압력",
           limits: { trip_lo: 36.5, alarm_lo: 45.6, warn_lo: 57.0 },
           limit_basis: "가정값: 같은 설비 흡입 압력(PI-S-P4101S2)과 같은 한계 (합성 설비)",
           interval_sec: 1,
@@ -304,7 +304,7 @@ equipment:
       - { tag_id: SI-P4101S2,
           signal: speed,
           unit: rpm,
-          description: "펌프 회전속도 (2026-11-27 추가 계측, synthetic)",
+          description: "펌프 회전속도",
           limits: { alarm_lo: 3213, warn_lo: 3392 },
           limit_basis: "가정값: 정격 회전수의 95 %·90 %. 실제 설정값 아님 (합성 설비)",
           interval_sec: 1,
@@ -314,7 +314,7 @@ equipment:
       - { tag_id: PI-D-P4101S2-D2,
           signal: redundant_discharge_pressure,
           unit: "bar(g)",
-          description: "토출 압력 이중화 전송기 (2026-11-27 추가 계측, synthetic)",
+          description: "토출 압력 이중화 전송기",
           limits: { warn_hi: 170.0, alarm_hi: 178.0, trip_hi: 187.0 },
           limit_basis: "가정값: PI-D-P4101S2 와 같은 한계 (합성 설비)",
           interval_sec: 1,
@@ -411,7 +411,7 @@ equipment:
       - { tag_id: PI-I-C4102,
           signal: interstage_pressure,
           unit: "bar(g)",
-          description: "1단 토출(단간) 압력 (synthetic)",
+          description: "1단 토출(단간) 압력",
           limit_basis: "synthetic: 2단·단별 압력비 같음 가정 √(P_s·P_d), 한계값 없음",
           interval_sec: 1,
           decimals: 3,
@@ -819,7 +819,7 @@ equipment:
       - { tag_id: PDI-P4102-STR,
           signal: strainer_dp,
           unit: kPa,
-          description: "후속 펌프 흡입 스트레이너 차압 (2026-11-27 추가 계측, synthetic)",
+          description: "후속 펌프 흡입 스트레이너 차압",
           limits: { warn_hi: 3990, alarm_hi: 7980 },
           limit_basis: "가정값: 깨끗한 스트레이너 차압 5 kPa, 경고 3990·경보 7980 kPa(고압 구간이라 약한 막힘 차압의 약 2배로 둠). 실제 설정값 아님",
           interval_sec: 1,
@@ -829,7 +829,7 @@ equipment:
       - { tag_id: PI-P4102-STR,
           signal: strainer_inlet_pressure,
           unit: "bar(g)",
-          description: "후속 펌프 스트레이너 앞 흡입 압력 (2026-11-27 추가 계측, synthetic)",
+          description: "후속 펌프 스트레이너 앞 흡입 압력",
           limits: { trip_lo: 1.92, alarm_lo: 2.4, warn_lo: 3.0 },
           limit_basis: "가정값: 같은 설비 흡입 압력(PI-S-P4102)과 같은 한계",
           interval_sec: 1,
@@ -839,7 +839,7 @@ equipment:
       - { tag_id: SI-P4102,
           signal: speed,
           unit: rpm,
-          description: "펌프 회전속도 (2026-11-27 추가 계측, synthetic)",
+          description: "펌프 회전속도",
           limits: { alarm_lo: 1602, warn_lo: 1691 },
           limit_basis: "가정값: 정격 회전수의 95 %·90 %. 실제 설정값 아님",
           interval_sec: 1,
@@ -849,7 +849,7 @@ equipment:
       - { tag_id: ZI-4102-FCV,
           signal: control_valve_position,
           unit: "%",
-          description: "제품 제어밸브 개도(위치 전송기) (2026-11-27 추가 계측, synthetic)",
+          description: "제품 제어밸브 개도(위치 전송기)",
           limits: { alarm_lo: 70, warn_lo: 85 },
           limit_basis: "가정값: 정상 개도 100 %(가상 밸브), 경고 85·경보 70 %. 실제 설정값 아님",
           interval_sec: 1,
@@ -859,7 +859,7 @@ equipment:
       - { tag_id: PI-D-P4102-D2,
           signal: redundant_discharge_pressure,
           unit: "bar(g)",
-          description: "토출 압력 이중화 전송기 (2026-11-27 추가 계측, synthetic)",
+          description: "토출 압력 이중화 전송기",
           limits: { warn_hi: 25.0, alarm_hi: 26.2, trip_hi: 27.5 },
           limit_basis: "가정값: PI-D-P4102 와 같은 한계",
           interval_sec: 1,

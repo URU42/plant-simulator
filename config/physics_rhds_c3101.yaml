@@ -5,7 +5,7 @@
 #   head_j_kg: 40649.2
 #   system: loop
 compressor:
-  plant_id: PL-RHDS
+  plant_id: RHDS
   unit_id: UNIT-RHDS-03
   equip_id: C-3101
   provenance: synthetic assumption

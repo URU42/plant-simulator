@@ -1,7 +1,7 @@
-# synthetic assumption: PL-RFCC P-1501A 단일 펌프 회로(LPG 이송), 정적 계산(M1) 전용.
+# synthetic assumption: RFCC P-1501A 단일 펌프 회로(LPG 이송), 정적 계산(M1) 전용.
 # scripts/calibrate_calc_singles.py 로 생성. 정상 해는 마스터 운전점 μ 를 재현한다. 수집기 트윈은 읽지 않는다.
 # 물성·곡선·배관·경계압은 합성 설계 선택이며 현장 자료가 아니다. 탑·드럼 수력과 순환 루프는 계산하지 않는다.
-plant_id: PL-RFCC
+plant_id: RFCC
 unit_id: UNIT-RFCC-08
 equip_id: P-1501A
 kind: pump

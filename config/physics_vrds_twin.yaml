@@ -1,4 +1,4 @@
-# PL-VRDS 디지털 트윈 물리 회로 묶음 (D1, 2026-11-24). 결합 회로 P-4101·P-4101-S2(직렬) → P-4102 하나. synthetic assumption.
+# VRDS 디지털 트윈 물리 회로 묶음 (D1, 2026-11-24). 결합 회로 P-4101·P-4101-S2(직렬) → P-4102 하나. synthetic assumption.
 # D14a(2026-11-28): 압축기·블로어 물리 회로와 축 구동 사슬(구동기 회전수 → 압축기)을 더했다. synthetic assumption.
 circuits:
   - physics_vrds_integrated.yaml

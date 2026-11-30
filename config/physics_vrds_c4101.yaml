@@ -5,7 +5,7 @@
 #   head_j_kg: 40460.5
 #   system: loop
 compressor:
-  plant_id: PL-VRDS
+  plant_id: VRDS
   unit_id: UNIT-VRDS-03
   equip_id: C-4101
   provenance: synthetic assumption

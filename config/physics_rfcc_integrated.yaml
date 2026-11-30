@@ -1,4 +1,4 @@
-# synthetic assumption: PL-RFCC 대표 수력 등가회로 (P-1101A·P-1101B 병렬 → 공통 헤더 → 두 등가 분기, 제품 분기에 P-1303A).
+# synthetic assumption: RFCC 대표 수력 등가회로 (P-1101A·P-1101B 병렬 → 공통 헤더 → 두 등가 분기, 제품 분기에 P-1303A).
 # scripts/calibrate_physics.py rfcc 로 생성. 정상 해는 plant_rfcc.yaml 의 운전점 μ 를 재현한다.
 # 밀도·회전수·효율·체절 비·배관 치수·분기 압력 비율·NPSHr·정상 NPSH 여유비·유체 온도는 합성 설계 선택이며 현장 자료가 아니다.
 # 입력 펌프 두 대의 직렬·병렬 관계와 토출 라인(10 m, 2 m/s, 체크밸브 K 2.0, 게이트 K 0.2)도 합성 가정이다(PU-D4·D5a).
@@ -11,7 +11,7 @@
 #   source_discharge: 9.75
 #   downstream_suction: 1.196
 #   downstream_discharge: None
-plant_id: PL-RFCC
+plant_id: RFCC
 unit_id: UNIT-RFCC-01
 equip_id: P-1101A
 suction_node: virtual:suction-boundary

@@ -1,5 +1,5 @@
-# synthetic assumption: PL-CDU의 합성 데이터에서 가져온 식별자와 물리 검증용 회로.
-plant_id: PL-CDU
+# synthetic assumption: CDU의 합성 데이터에서 가져온 식별자와 물리 검증용 회로.
+plant_id: CDU
 unit_id: UNIT-CDU-01
 equip_id: P-8101A
 suction_node: virtual:suction-boundary

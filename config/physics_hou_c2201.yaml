@@ -4,7 +4,7 @@
 #   sigma: 0.240652
 #   interstage_abs_pa: 6.25266e+06
 compressor:
-  plant_id: PL-HOU
+  plant_id: HOU
   unit_id: UNIT-HOU-02
   equip_id: C-2201
   provenance: synthetic assumption

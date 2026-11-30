@@ -2,7 +2,7 @@
 # PU-D5a (2026-11-25): P-8101B 를 같은 제원으로 더했다. 펌프당 유량·토출압은 그대로이고 헤더 유량이 두 배다(약 802.7 m3/h).
 # 토출 라인(10 m, 0.27 m, 체크밸브 K 2.0, 게이트 K 0.2) 손실 5.04 kPa 만큼 헤더가 낮다. 제품 분기는 같은 유량이 흐르도록 K 를 71.395 → 71.180 으로,
 # 나머지 분기는 늘어난 592.6 m3/h 가 같은 출구압으로 흐르도록 지름·K 를 다시 정했다.
-plant_id: PL-CDU
+plant_id: CDU
 unit_id: UNIT-CDU-01
 equip_id: P-8101A
 suction_node: virtual:suction-boundary

@@ -159,7 +159,7 @@ class PlantGenerator:
             self._buffer_branch = adapters[self._buffer_index].case.downstream_branch
             self._buffer_target = adapters[self._buffer_index].downstream
             normal = adapters[self._buffer_index].solve()
-            self.buffer = LiveBuffer(runtime.dynamic_buffer, plant.plant.plant_id.split("-", 1)[1].lower(),
+            self.buffer = LiveBuffer(runtime.dynamic_buffer, plant.plant.plant_id.lower(),
                                      sum(u.flow_m3_s for u in normal.units))
             product0 = next(b for b in normal.branches if b.branch_id == self._buffer_branch)
             if abs(_outflow(product0) - self.buffer.model.q0) > 1e-9 * self.buffer.model.q0:

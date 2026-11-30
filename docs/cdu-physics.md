@@ -1,4 +1,4 @@
-# PL-CDU 원유 공급 펌프 물리 재생
+# CDU 원유 공급 펌프 물리 재생
 
 > 2026-11-25 PU-D5a: 원료 펌프가 두 대(CDU·RFCC 병렬, HOU·RHDS·VRDS 직렬)로 늘었다. 이 문서의 단일 펌프 회로 수치·검증은 그 전 기록이다. 현재 회로는 `config/physics_*_integrated.yaml` 의 `station` 과 README 의 '두 번째 원료 펌프' 절을 본다.
 
@@ -58,7 +58,7 @@ D1 CLI는 `config/physics_cdu_network.yaml`의 회로를 푼다. 기존 3D 재�
 
 ### 설비·센서 매핑
 
-`config/plant_cdu.yaml`의 `UNIT-CDU-01` 소속, 진단 저장소 `ontology/source.sql`의 `asset`·`sensor_tag`·`topology_edge`, `ontology/simulator-sensor-tags.csv`의 신호·단위·주기를 대조했다. 설비의 온톨로지 키는 `PL-CDU/P-8101A`이고 센서 키는 `PL-CDU/P-8101A/<tag_code>`다. 아래의 `tag_code`는 기존 측정 메시지 `tag_id`와 같은 값이다.
+`config/plant_cdu.yaml`의 `UNIT-CDU-01` 소속, 진단 저장소 `ontology/source.sql`의 `asset`·`sensor_tag`·`topology_edge`, `ontology/simulator-sensor-tags.csv`의 신호·단위·주기를 대조했다. 설비의 온톨로지 키는 `CDU_P-8101A`이고 센서 키는 `CDU_P-8101A/<tag_code>`다. 아래의 `tag_code`는 기존 측정 메시지 `tag_id`와 같은 값이다.
 
 | equip_id | tag_code | 온톨로지 신호 | 기존 단위 / 주기 | 물리 모델 매핑 |
 | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ D1 CLI는 `config/physics_cdu_network.yaml`의 회로를 푼다. 기존 3D 재�
 | P-8101A | VI-8101B | vibration | mm/s RMS / 1초 | 기존 태그 보존, D1 미계산 |
 | P-8101A | TI-8101A | bearing_temp | DEG C / 10초 | 기존 태그 보존, D1 미계산 |
 
-기존 공정 간선 `PL-CDU/flow/1`은 `P-8101A → DS`다. `DS`는 온톨로지 공정 노드 `PL-CDU/process/DS`이며, D1은 그 위치를 고정 압력 경계로 사용한다.
+기존 공정 간선 `CDU/flow/1`은 `P-8101A → DS`다. `DS`는 온톨로지 공정 노드 `CDU/process/DS`이며, D1은 그 위치를 고정 압력 경계로 사용한다.
 
 가상 물리 노드는 `virtual:suction-boundary`, `virtual:discharge-junction`, `virtual:bleed-pressure-boundary`다. 두 분기, 배관, 밸브도 `virtual:` 이름 공간을 사용한다. 보조 분기는 펌프 토출 유량을 나누는 합성 분기이며 원본 공정 간선에 추가하지 않는다. 흡입 탱크의 유체 재고나 액위는 계산하지 않는다.
 

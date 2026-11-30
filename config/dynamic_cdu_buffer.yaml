@@ -6,7 +6,7 @@
 #   Qout  = P-8401A 유량: 액위로 정한 흡입압 + 기존 후속 펌프 곡선·NPSH + 토출 배관 + 액위 제어밸브
 # 모든 수치는 근거 자료가 없는 합성 값이다. 액위 태그가 마스터에 없어 액위는 관측되지 않는 내부 상태다.
 provenance: synthetic assumption
-plant_id: PL-CDU
+plant_id: CDU
 circuit: coupled:P-8101A
 node: AT
 feeds: [P-8101A, P-8101B]

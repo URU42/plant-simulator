@@ -1,4 +1,4 @@
-# synthetic assumption: PL-RHDS 대표 수력 등가회로 (P-3101·P-3101-S2 직렬 → 공통 헤더 → 두 등가 분기, 제품 분기에 P-3102).
+# synthetic assumption: RHDS 대표 수력 등가회로 (P-3101·P-3101-S2 직렬 → 공통 헤더 → 두 등가 분기, 제품 분기에 P-3102).
 # scripts/calibrate_physics.py rhds 로 생성. 정상 해는 plant_rhds.yaml 의 운전점 μ 를 재현한다.
 # 밀도·회전수·효율·체절 비·배관 치수·분기 압력 비율·NPSHr·정상 NPSH 여유비·유체 온도는 합성 설계 선택이며 현장 자료가 아니다.
 # 입력 펌프 두 대의 직렬·병렬 관계와 토출 라인(10 m, 2 m/s, 체크밸브 K 2.0, 게이트 K 0.2)도 합성 가정이다(PU-D4·D5a).
@@ -12,7 +12,7 @@
 #   second_suction: 39.66
 #   second_flow: 126.8
 #   second_basis: second_suction
-plant_id: PL-RHDS
+plant_id: RHDS
 unit_id: UNIT-RHDS-01
 equip_id: P-3101
 suction_node: virtual:suction-boundary

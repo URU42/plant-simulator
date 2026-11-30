@@ -1,10 +1,10 @@
-# synthetic assumption: PL-CDU P-8303A 단일 펌프 회로. scripts/calibrate_single.py 로 생성. 정상 해는 plant_cdu.yaml 운전점 μ 를 재현한다.
+# synthetic assumption: CDU P-8303A 단일 펌프 회로. scripts/calibrate_single.py 로 생성. 정상 해는 plant_cdu.yaml 운전점 μ 를 재현한다.
 # 물성·곡선·배관·경계압·증기압·NPSHr 은 합성 설계 선택이며 현장 자료가 아니다.
 #   vapor_b_k: 3515.4189
 #   max_clog_npsh_margin: 0.85
 #   npsha_normal_m: 8.0
 #   npshr_rated_m: 4.0
-plant_id: PL-CDU
+plant_id: CDU
 unit_id: UNIT-CDU-06
 equip_id: P-8303A
 kind: pump

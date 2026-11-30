@@ -4,7 +4,7 @@
 #   sigma: 0.248855
 #   interstage_abs_pa: 6.62145e+06
 compressor:
-  plant_id: PL-VRDS
+  plant_id: VRDS
   unit_id: UNIT-VRDS-02
   equip_id: C-4102
   provenance: synthetic assumption

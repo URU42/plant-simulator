@@ -193,7 +193,7 @@ def test_control_api_rejects_unsupported_and_noop_commands(config_dir, tmp_path)
         ctx.simulation_clock = ControlledClock(START)
         assert client.get("/plant/simulation/catalog").status_code in (401, 403)
         catalog = client.get("/plant/simulation/catalog", headers=headers).json()
-        assert catalog["plant_id"] == "PL-HOU" and catalog["circuit"]["source"] == "P-2101"
+        assert catalog["plant_id"] == "HOU" and catalog["circuit"]["source"] == "P-2101"
 
         def control(n, **body):
             return client.post("/plant/simulation/control", headers=headers, json={"command_id": f"c{n}", **body})

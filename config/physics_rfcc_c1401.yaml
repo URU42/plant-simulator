@@ -6,7 +6,7 @@
 #   head_j_kg: 175770
 #   system: fixed_outlet
 compressor:
-  plant_id: PL-RFCC
+  plant_id: RFCC
   unit_id: UNIT-RFCC-05
   equip_id: C-1401
   provenance: synthetic assumption

@@ -1,4 +1,4 @@
-# 구성안: CDU (상압증류) (PL-CDU) — 다중 공장 설계 docs/superpowers/specs/2026-11-09-multi-plant-design.md
+# 구성안: CDU (상압증류) — 다중 공장 설계 docs/superpowers/specs/2026-11-09-multi-plant-design.md
 # - 출처: cdu-sample/data/CDU_*.xlsx 의 `설비 설명`(계층)·`설비 태그`(태그명·설명·단위·정상 기준·경고/알람/정지 상·하한·근거) 시트. 마스터 값은 그대로.
 # - 태그명은 같은 설비 안에서만 고유하다 (복합키 (equip_id, tag_id)). 한계값·정상 기준·근거는 자료 그대로이며 빈 칸은 적지 않았다.
 # - decimals 는 데이터의 소수 자릿수.
@@ -9,7 +9,7 @@
 #   식이 정하는 변동을 그대로 쓴다(물리식 우선, 사용자 확정). μ 는 자료 그대로, σ 는 식만의 변동이 자료 σ 를 넘으면 정상 생성값으로 바꿨다
 #   (자체 잡음 = 자료 σ × 0.3). 자료 σ 이하면 자료 σ 에 맞게 자체 잡음으로 채웠다. RFCC 의 μ±3σ 경고 한계는 새 σ 로 다시 계산했다(2026-11-23 공학 기준값으로 바뀜).
 plant:
-  plant_id: PL-CDU
+  plant_id: CDU
   name: "CDU (상압증류)"
   config_version: 5                 # 2026-11-27 추가 계측(스트레이너·회전수·밸브 개도·이중화 토출·헤더 유량) 반영. 2026-11-25 PU-D5a: P-8101B 추가 (병렬)
   unit_groups:
@@ -176,7 +176,7 @@ equipment:
       - { tag_id: PDI-8101A-STR,
           signal: strainer_dp,
           unit: kPa,
-          description: "흡입 스트레이너 차압 (2026-11-27 추가 계측, synthetic)",
+          description: "흡입 스트레이너 차압",
           limits: { warn_hi: 50, alarm_hi: 100 },
           limit_basis: "가정값: 깨끗한 스트레이너 차압 5 kPa, 경고 50·경보 100 kPa(고압 구간이라 약한 막힘 차압의 약 2배로 둠). 실제 설정값 아님",
           interval_sec: 1,
@@ -186,7 +186,7 @@ equipment:
       - { tag_id: PI-8101A-STR,
           signal: strainer_inlet_pressure,
           unit: "kg/cm2(g)",
-          description: "스트레이너 앞 흡입 압력 (2026-11-27 추가 계측, synthetic)",
+          description: "스트레이너 앞 흡입 압력",
           limits: { alarm_lo: 1.62, warn_lo: 2.02 },
           limit_basis: "가정값: 같은 설비 흡입 압력(PI-8101A)과 같은 한계",
           interval_sec: 1,
@@ -196,7 +196,7 @@ equipment:
       - { tag_id: SI-8101A,
           signal: speed,
           unit: rpm,
-          description: "펌프 회전속도 (2026-11-27 추가 계측, synthetic)",
+          description: "펌프 회전속도",
           limits: { alarm_lo: 3240, warn_lo: 3420 },
           limit_basis: "가정값: 정격 회전수의 95 %·90 %. 실제 설정값 아님",
           interval_sec: 1,
@@ -206,7 +206,7 @@ equipment:
       - { tag_id: ZI-8101-FCV,
           signal: control_valve_position,
           unit: "%",
-          description: "원유 공급 제어밸브 개도(위치 전송기) (2026-11-27 추가 계측, synthetic)",
+          description: "원유 공급 제어밸브 개도(위치 전송기)",
           limits: { alarm_lo: 70, warn_lo: 85 },
           limit_basis: "가정값: 정상 개도 100 %(가상 밸브), 경고 85·경보 70 %. 실제 설정값 아님",
           interval_sec: 1,
@@ -216,7 +216,7 @@ equipment:
       - { tag_id: PI-8101B-D2,
           signal: redundant_discharge_pressure,
           unit: "kg/cm2(g)",
-          description: "토출 압력 이중화 전송기 (2026-11-27 추가 계측, synthetic)",
+          description: "토출 압력 이중화 전송기",
           limits: { warn_lo: 20.16, alarm_lo: 16.24 },
           limit_basis: "가정값: PI-8101B 와 같은 한계",
           interval_sec: 1,
@@ -226,7 +226,7 @@ equipment:
       - { tag_id: FI-8101-HDR,
           signal: header_flow,
           unit: "m3/h",
-          description: "병렬 입력 펌프 헤더 합계 유량 (2026-11-27 추가 계측, synthetic)",
+          description: "병렬 입력 펌프 헤더 합계 유량",
           limits: { warn_lo: 576.0, alarm_lo: 496.0 },
           limit_basis: "가정값: FI-8101A 한계를 합계 유량 비율로 키움. 실제 설정값 아님",
           interval_sec: 1,
@@ -235,7 +235,7 @@ equipment:
           control: { mean: 802.6939, sigma: 2.4798 } }
   # 합성 추가 (2026-11-25 PU-D5a): 자료에 없는 두 번째 펌프(P-8101A 와 병렬). 태그·단위·주기·잡음은 P-8101A 를 본떴고 개별 잡음은 seed_key 로 독립이다
   - equip_id: P-8101B
-    name: "원유 공급 펌프 B (Crude Charge Pump B, 합성 가정)"
+    name: "원유 공급 펌프 B (Crude Charge Pump B)"
     type: PM
     unit_id: UNIT-CDU-01
     tags:
@@ -320,7 +320,7 @@ equipment:
       - { tag_id: PDI-8101B-STR,
           signal: strainer_dp,
           unit: kPa,
-          description: "흡입 스트레이너 차압 (2026-11-27 추가 계측, synthetic)",
+          description: "흡입 스트레이너 차압",
           limits: { warn_hi: 50, alarm_hi: 100 },
           limit_basis: "가정값: 깨끗한 스트레이너 차압 5 kPa, 경고 50·경보 100 kPa(고압 구간이라 약한 막힘 차압의 약 2배로 둠). 실제 설정값 아님 (합성 설비)",
           interval_sec: 1,
@@ -330,7 +330,7 @@ equipment:
       - { tag_id: PI-8101B-STR,
           signal: strainer_inlet_pressure,
           unit: "kg/cm2(g)",
-          description: "스트레이너 앞 흡입 압력 (2026-11-27 추가 계측, synthetic)",
+          description: "스트레이너 앞 흡입 압력",
           limits: { alarm_lo: 1.62, warn_lo: 2.02 },
           limit_basis: "가정값: 같은 설비 흡입 압력(PI-P8101B-A)과 같은 한계 (합성 설비)",
           interval_sec: 1,
@@ -340,7 +340,7 @@ equipment:
       - { tag_id: SI-8101B,
           signal: speed,
           unit: rpm,
-          description: "펌프 회전속도 (2026-11-27 추가 계측, synthetic)",
+          description: "펌프 회전속도",
           limits: { alarm_lo: 3240, warn_lo: 3420 },
           limit_basis: "가정값: 정격 회전수의 95 %·90 %. 실제 설정값 아님 (합성 설비)",
           interval_sec: 1,
@@ -350,7 +350,7 @@ equipment:
       - { tag_id: PI-P8101B-B-D2,
           signal: redundant_discharge_pressure,
           unit: "kg/cm2(g)",
-          description: "토출 압력 이중화 전송기 (2026-11-27 추가 계측, synthetic)",
+          description: "토출 압력 이중화 전송기",
           limits: { warn_lo: 20.16, alarm_lo: 16.24 },
           limit_basis: "가정값: PI-P8101B-B 와 같은 한계 (합성 설비)",
           interval_sec: 1,
@@ -829,7 +829,7 @@ equipment:
       - { tag_id: PDI-8401A-STR,
           signal: strainer_dp,
           unit: kPa,
-          description: "후속 펌프 흡입 스트레이너 차압 (2026-11-27 추가 계측, synthetic)",
+          description: "후속 펌프 흡입 스트레이너 차압",
           limits: { warn_hi: 640, alarm_hi: 1280 },
           limit_basis: "가정값: 깨끗한 스트레이너 차압 5 kPa, 경고 640·경보 1280 kPa(고압 구간이라 약한 막힘 차압의 약 2배로 둠). 실제 설정값 아님",
           interval_sec: 1,
@@ -839,7 +839,7 @@ equipment:
       - { tag_id: PI-8401A-STR,
           signal: strainer_inlet_pressure,
           unit: "kg/cm2(g)",
-          description: "후속 펌프 스트레이너 앞 흡입 압력 (2026-11-27 추가 계측) (synthetic)",
+          description: "후속 펌프 스트레이너 앞 흡입 압력",
           limit_basis: "한계값 없음(원인 판별용 계측)",
           interval_sec: 1,
           decimals: 4,
@@ -848,7 +848,7 @@ equipment:
       - { tag_id: SI-8401A,
           signal: speed,
           unit: rpm,
-          description: "펌프 회전속도 (2026-11-27 추가 계측, synthetic)",
+          description: "펌프 회전속도",
           limits: { alarm_lo: 3240, warn_lo: 3420 },
           limit_basis: "가정값: 정격 회전수의 95 %·90 %. 실제 설정값 아님",
           interval_sec: 1,
@@ -858,7 +858,7 @@ equipment:
       - { tag_id: PI-8401B-D2,
           signal: redundant_discharge_pressure,
           unit: "kg/cm2(g)",
-          description: "토출 압력 이중화 전송기 (2026-11-27 추가 계측, synthetic)",
+          description: "토출 압력 이중화 전송기",
           limits: { warn_lo: 7.56, alarm_lo: 6.09 },
           limit_basis: "가정값: PI-8401B 와 같은 한계",
           interval_sec: 1,
