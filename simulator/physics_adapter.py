@@ -3,6 +3,7 @@
 회로 모양: 입력 펌프 두 대(source, 병렬 CDU·RFCC / 직렬 HOU·RHDS·VRDS) → 공통 토출 헤더 → 등가 분기 둘, 그중 한 분기에 후속 펌프(downstream).
 설비·태그·경계 조건은 플랜트마다 `config/physics_<plant>_integrated.yaml` 과 마스터에서 따로 읽는다.
 """
+import math
 from dataclasses import replace
 from functools import lru_cache
 from itertools import product
@@ -390,6 +391,10 @@ def _outflow(branch) -> float:
 CAVITATION_DRIVERS = frozenset({"strainer_blockage", "suction_temperature_rise"})
 LUBE_DRIVERS = frozenset({"lube_degradation", "gear_wear"})
 VIBRATION_SIGNALS = ("vibration", "shaft_vibration")
+# 정답지 물리 태그(PR #28 리뷰 H1): 고장 모드의 모든 단계가 끝까지 진행한 회로 해에서 정상 대비 이만큼(σ) 이상 움직인 태그만 싣는다.
+# 회로가 푸는 태그 전부를 싣으면 움직이지 않는 태그가 들어가고(HOU GB-2301 윤활 → C-2301 압력 0.00σ), 진동·베어링(물리식)과
+# 유량비를 따르는 회로 태그는 빠졌다(CDU P-8101A 마모 → F-8201 유량 −16σ). 1σ 는 잡음 한 단위로, 화면·채점에서 구분되는 최소 크기다.
+RESPONSE_SIGMA = 1.0
 
 
 class PhysicsBundle:
@@ -435,8 +440,10 @@ class PhysicsBundle:
                 self._owner[eid] = adapter
         self.tag_keys = {key for adapter in self.adapters for key in adapter.tag_keys}
         self.mech_keys = {key for adapter in self.adapters for key in getattr(adapter, "mech_keys", set())}
+        self.speed_keys = {key for adapter in self.adapters for key in getattr(adapter, "speed_keys", set())}
         self.follow = follow_sources(plant, self.adapters)
         self._normal_total = {i: self.adapters[i].solve().total_flow_m3_s for i in set(self.follow.values())}
+        self._responses: dict[tuple[str, str], dict[TagKey, float]] = {}
         coupled = next((a for a in self.adapters if isinstance(a, PhysicsAdapter)), self.adapters[0])
         # 기존 호출부(정답 장부·목록) 호환: 첫 결합 회로의 입력·후속 설비와 설정
         self.primary = coupled.primary
@@ -476,7 +483,41 @@ class PhysicsBundle:
             # 기어박스 윤활(트윈-3)도 같다: 윤활 열화·치면 마모를 회로가 풀면 그 기어박스 진동·베어링 온도는 물리식이 낸다
             mine = {(equip_id, t.tag_id) for t in self.plant.equipment_by_id()[equip_id].tags if t.signal in signals}
             result = {key: tp for key, tp in result.items() if key not in mine or tp.via == "physics"}
-        return result
+        return self._physics_response(mode, equip_id, result)
+
+    def _physics_response(self, mode: FaultMode, equip_id: str, result: dict[TagKey, TagPlan]) -> dict[TagKey, TagPlan]:
+        """물리 태그 항목을 실제로 움직이는 태그로 맞춘다(H1). 움직이지 않는 태그는 빼고, 진동·베어링·유량비 추종 회로처럼
+        회로 해로 움직이지만 빠졌던 태그는 넣는다. 크기(σ)는 shift 로 실어 정답지 회복 시간(온도 지연)에 쓴다."""
+        template = next((tp for tp in result.values() if tp.via == "physics"), None)
+        if template is None:
+            return result
+        # 생성 데이터는 바꾸지 않는다: 생성기는 물리 항목의 extra(교호작용 몫)만 쓰므로 extra 가 있는 항목은 남기고,
+        # 경험 효과 항목(via ≠ physics)은 덮어쓰지 않는다. 새로 넣는 항목은 extra 가 없어 생성에 쓰이지 않는다.
+        moved = self.response(mode, equip_id)
+        out = {key: tp for key, tp in result.items()
+               if tp.via != "physics" or tp.extra is not None or moved.get(key, 0.0) >= RESPONSE_SIGMA}
+        for key, size in moved.items():
+            if size < RESPONSE_SIGMA:
+                continue
+            if key not in out:
+                out[key] = replace(template, extra=None, boost=None, shift=size)
+            elif out[key].via == "physics":
+                out[key] = replace(out[key], shift=size)
+        return out
+
+    def response(self, mode: FaultMode, equip_id: str) -> dict[TagKey, float]:
+        """고장 모드의 물리 파라미터가 모든 단계 끝까지 진행했을 때 회로 해(공장 수지 추종 포함)의 태그별 |변화|/σ."""
+        key = (mode.id, equip_id)
+        if key not in self._responses:
+            parameters = self.physical_parameters(mode, equip_id)
+            if not parameters:
+                self._responses[key] = {}
+                return {}
+            end = math.ceil(max(a.start + a.effect.rise_sec for tp in parameters.values() for a in tp.applied)) + 1
+            now = self.sensor_centers(self.state(end, self.parameter_plans([FaultEvent("response", equip_id, mode, 0.0)])))
+            ref = self.sensor_centers(self.state(end, self.parameter_plans([])))
+            self._responses[key] = {k: abs(now[k] - ref[k]) / self.control[k][1] for k in now if k in self.control}
+        return self._responses[key]
 
     def _tag_plan(self, mode: FaultMode, equip_id: str) -> dict[TagKey, TagPlan]:
         owner = self._owner.get(equip_id)

@@ -46,6 +46,7 @@ class Effect(StrictModel):
     shape: Shape
     z: float | None = None              # 크기(σ 배수, 앞 효과에 더한다). to_limit 이 태그에 없을 때의 대안이기도 하다
     delta: float | None = None          # 크기(태그 단위, 예: +15 ℃). σ 가 설비마다 달라도 같은 물리량만큼 움직인다. z 보다 먼저 쓴다
+    rel: float | None = None            # 크기(운전점 μ 대비 비율, 예: −0.20 = 20 % 감소). delta 다음, z 보다 먼저 쓴다
     # 그 태그의 효과 합을 한계값까지 (margin 만큼 더: 목표 z = (한계 − μ)/σ × (1 + margin)). 앞 단계 step·ramp 가 남긴 수준을 빼고 그만큼만 움직인다
     to_limit: LimitName | None = None
     margin: float = 0.0
@@ -56,8 +57,8 @@ class Effect(StrictModel):
 
     @model_validator(mode="after")
     def _check(self) -> "Effect":
-        if self.z is None and self.to_limit is None and self.delta is None:
-            raise ValueError("effect needs z, delta or to_limit")
+        if self.z is None and self.to_limit is None and self.delta is None and self.rel is None:
+            raise ValueError("effect needs z, delta, rel or to_limit")
         if self.shape == "wobble" and self.period_sec is None:
             raise ValueError("wobble needs period_sec")
         if self.shape == "spike" and self.decay_sec <= 0:
@@ -292,6 +293,7 @@ class TagPlan:
     recovery: float = RECOVERY_SEC              # 멈춘 뒤 0 으로 가라앉는 시간
     boost: TagBoost | None = None               # 교호작용 (이 태그에 걸린 것)
     extra: "TagPlan | None" = None              # 회로 해(via physics) 위에 더하는 교호작용 몫
+    shift: float | None = None                  # 물리 태그(via physics)가 끝까지 진행했을 때 움직이는 크기(σ). 정답지 회복 시간용
 
 
 def _hop_effect(effect: Effect, hop: int) -> Effect | None:
@@ -304,11 +306,13 @@ def _hop_effect(effect: Effect, hop: int) -> Effect | None:
 
 def _target(effect: Effect, mu: float, sigma: float, limits, level: float) -> float | None:
     """효과의 크기 z. to_limit 이 그 태그에 있으면 효과 합이 그 한계값(+margin)에 닿도록 지금까지 남은 수준(level)을 뺀 값,
-    없으면 delta/σ 나 z, 모두 없으면 None(이 태그에는 걸지 않는다)."""
+    없으면 delta/σ, rel·μ/σ, z 순, 모두 없으면 None(이 태그에는 걸지 않는다)."""
     bound = getattr(limits, effect.to_limit) if effect.to_limit and limits is not None else None
     if bound is not None:
         return (bound - mu) / sigma * (1 + effect.margin) - level
-    return effect.delta / sigma if effect.delta is not None else effect.z
+    if effect.delta is not None:
+        return effect.delta / sigma
+    return effect.rel * mu / sigma if effect.rel is not None else effect.z
 
 
 def plan(plant: PlantConfig, mode: FaultMode, equip_id: str,

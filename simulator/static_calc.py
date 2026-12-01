@@ -1030,6 +1030,9 @@ class PlantCalc:
                 # 열수지: 팬 회전수 × 공급 유량비(원인 값으로 준 회전수 비가 있으면 그 위에 곱한다)
                 e = self.adapters[cid].primary
                 x = replace(x, values={**x.values, f"{e}/speed_ratio": x.values.get(f"{e}/speed_ratio", 1.0) * ratio[heat]})
+                if e in self.speed_tag:     # 회전수 태그도 바꾼 회전수대로(PR #28 리뷰 M3: 풍량만 줄고 회전수는 정상값으로 나갔다)
+                    k = self.speed_tag[e]
+                    cause_z[k] = (x.values[f"{e}/speed_ratio"] - 1) * self.control[k][0] / self.control[k][1]
                 assumptions.append({
                     "kind": "heat_follow", "equip_id": e, "circuit_id": cid, "source_circuit_id": heat, "flow_ratio": ratio[heat],
                     "text": f"{e}: 연료·공기 비 일정 가정. 공급 {heat} 유량비 {ratio[heat]:.3f} 만큼 팬 회전수(풍량)를 바꿨습니다."})

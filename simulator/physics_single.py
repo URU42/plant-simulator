@@ -273,6 +273,10 @@ class SingleAdapter:
         self._follow_cached = lru_cache(maxsize=512)(self._follow)
         self.machine = mechanical.machine(equipment[case.equip_id], case.kind)
         self.mech_keys = self.machine.keys        # 진동·베어링 (D14b): 중심값만 물리, 경험 효과는 위에 얹힌다
+        # 팬 회전수 계기(PR #28 리뷰 M3): 공장 열수지로 팬 회전수를 바꾸면(state_follow) 회전수 태그 중심값도 따라간다.
+        # 시간 생성기 전용(정적 계산은 원인 값·heat_follow 로 cause_z 를 따로 낸다). 정상에서는 μ 그대로다.
+        speed = next((t for t in equipment[case.equip_id].tags if t.signal == "speed"), None) if case.kind == "fan" else None
+        self.speed_keys = {(case.equip_id, speed.tag_id)} if speed is not None else set()
 
     def circuit_of(self, equip_id: str) -> str | None:
         return self.circuit_id if equip_id in self.roles else None
@@ -353,6 +357,9 @@ class SingleAdapter:
                 out[key] = state.flow_m3_s * 3600 * factor
             else:
                 out[key] = self.control[key][0] * state.shaft_w / normal.shaft_w
+        if not calc_only:
+            for key in self.speed_keys:
+                out[key] = self.control[key][0] * state.speed_ratio / normal.speed_ratio
         cav = mechanical.cavitation_index(state.npsh_margin, normal.npsh_margin) if self.case.npsh is not None else 0.0
         out.update(mechanical.centers(self.machine, self.control, state.speed_ratio / normal.speed_ratio,
                                       state.flow_m3_s / normal.flow_m3_s, state.shaft_w / normal.shaft_w, state.wear, cav))

@@ -22,6 +22,7 @@ from common.timefmt import from_db, to_db
 from simulator.fault import (MAX_RECOVERY_SEC, RECOVERY_SEC, SPEEDS, Boost, FaultEvent, FaultMode, effect_start, holds_damage,
                              plan)
 from simulator import instrument as im
+from simulator.model import LAG_SNAP_SIGMA
 from simulator.physics_adapter import PhysicsAdapter
 
 log = logging.getLogger("collector.anomaly_book")
@@ -62,13 +63,14 @@ class AnomalyBook:
                  instrument: im.InstrumentSchedule | None = None, physics: PhysicsAdapter | None = None,
                  thermal_lag: dict[str, float] | None = None, buffer_target: str | None = None) -> None:
         self.storage = storage
-        # 물리 온도 태그의 1차 지연(실행 설정 thermal_lag_sec, 2026-11-30): 정답지 회복 시간에 시정수 3배(약 95 % 회복)를 더한다.
+        # 물리 온도 태그의 1차 지연(실행 설정 thermal_lag_sec, 2026-11-30): 생성기는 남은 차이가 0.1σ 아래로 줄 때 목표에 맞추므로
+        # 회복에 τ·ln(Δ/0.1σ) 를 더한다(Δ = 그 태그가 움직인 크기 σ, TagPlan.shift). 예전 3τ 는 큰 변화에서 짧았다
+        # (PR #28 리뷰 M1: GB-2301 윤활유 온도 +55.6σ, τ 120 s → 760 s 인데 360 s). 크기를 모르면 3τ.
         signal_of = {(e.equip_id, t.tag_id): t.signal for e in plant.equipment_by_id().values() for t in e.tags}
-        self._lag_extra = {key: math.ceil(3 * (thermal_lag or {})[sig]) for key, sig in signal_of.items() if sig in (thermal_lag or {})}
+        self._lag_tau = {key: (thermal_lag or {})[sig] for key, sig in signal_of.items() if sig in (thermal_lag or {})}
         # 실시간 완충(트윈-2): 후속 펌프 유량·토출압·전류는 용기를 거쳐 정착한다(시정수 약 5분 → 5 % 정착 약 11분). 회복에 15분을 더한다.
-        for key, sig in signal_of.items():
-            if buffer_target is not None and key[0] == buffer_target and sig in BUFFERED_SIGNALS:
-                self._lag_extra[key] = self._lag_extra.get(key, 0) + BUFFER_SETTLE_SEC
+        self._buffer_keys = {key for key, sig in signal_of.items()
+                             if buffer_target is not None and key[0] == buffer_target and sig in BUFFERED_SIGNALS}
         self.instrument = instrument
         self.plant = plant
         self.plant_id = plant.plant.plant_id
@@ -102,8 +104,15 @@ class AnomalyBook:
     def _plan(self, mode: FaultMode, equip_id: str):
         result = (self.physics.tag_plan(mode, equip_id) if self.physics
                   else plan(self.plant, mode, equip_id, self.control))
-        return {key: replace(tp, recovery=tp.recovery + self._lag_extra[key])
-                if key in self._lag_extra and tp.via == "physics" else tp for key, tp in result.items()}
+        return {key: replace(tp, recovery=tp.recovery + self._lag_extra(key, tp))
+                if tp.via == "physics" and (key in self._lag_tau or key in self._buffer_keys) else tp for key, tp in result.items()}
+
+    def _lag_extra(self, key, tp) -> int:
+        extra = BUFFER_SETTLE_SEC if key in self._buffer_keys else 0
+        tau = self._lag_tau.get(key)
+        if tau is not None:
+            extra += math.ceil(tau * math.log(max(tp.shift / LAG_SNAP_SIGMA, 1.0))) if tp.shift else math.ceil(3 * tau)
+        return extra
 
     # --- EventSource ---------------------------------------------------------
     def external(self, start: float, end: float) -> list[FaultEvent]:
@@ -128,8 +137,7 @@ class AnomalyBook:
         (회로가 다 가라앉기 전 다음 고장을 넣지 않게, 2026-11-30 트윈-2)."""
         plan_ = self._plan(e.mode, e.equip_id)
         own = max((tp.recovery for key, tp in plan_.items() if key[0] == e.equip_id and tp.hop == 0), default=RECOVERY_SEC)
-        buffered = [tp.recovery for key, tp in plan_.items() if tp.via == "physics" and key in self._lag_extra
-                    and self._lag_extra[key] >= BUFFER_SETTLE_SEC]
+        buffered = [tp.recovery for key, tp in plan_.items() if tp.via == "physics" and key in self._buffer_keys]
         return max([own, *buffered])
 
     def _held(self, e: FaultEvent) -> bool:

@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 import zlib
 from dataclasses import replace
@@ -30,6 +31,8 @@ from common.nelson import NelsonState, zscore
 from simulator.fault import HELD, MAX_RECOVERY_SEC, FaultEvent, TagPlan, boosted, event_tag_effect, factor_gain, plan
 from simulator.instrument import InstrumentEvent, InstrumentSchedule
 from simulator.physics_adapter import load_physics, _outflow
+
+log = logging.getLogger("simulator.model")
 
 RHO = 0.12                  # 개별 잡음 AR(1) 계수
 RHO_TEMP = 0.25             # 온도 신호의 AR(1) 계수
@@ -159,11 +162,10 @@ class PlantGenerator:
             self._buffer_branch = adapters[self._buffer_index].case.downstream_branch
             self._buffer_target = adapters[self._buffer_index].downstream
             normal = adapters[self._buffer_index].solve()
-            self.buffer = LiveBuffer(runtime.dynamic_buffer, plant.plant.plant_id.lower(),
-                                     sum(u.flow_m3_s for u in normal.units))
             product0 = next(b for b in normal.branches if b.branch_id == self._buffer_branch)
-            if abs(_outflow(product0) - self.buffer.model.q0) > 1e-9 * self.buffer.model.q0:
-                raise ValueError("실시간 완충의 정상 유출이 회로 정상 해의 후속 펌프 유량과 다릅니다.")
+            # 완충 모델(정적 계산)은 정상 유입이 처음 깨질 때 만든다(PR #28 리뷰 M5). 정상점 일치 확인도 그때 한다
+            self.buffer = LiveBuffer(runtime.dynamic_buffer, plant.plant.plant_id.lower(),
+                                     sum(u.flow_m3_s for u in normal.units), q0_m3_s=_outflow(product0))
         self.equipment = plant.equipment_for_units(runtime.units)
         self.control = plant.control_by_key()
         by_id = plant.equipment_by_id()
@@ -209,9 +211,14 @@ class PlantGenerator:
         bad = [s for s, tau in runtime.thermal_lag_sec.items() if not tau > 0]
         if bad:
             raise ValueError(f"thermal_lag_sec 시정수는 0보다 커야 합니다: {bad}")
+        # 키는 신호 이름이다. 오타는 조용히 무시되므로 이 공장 표준 신호 목록에 없는 키는 경고로 남긴다(PR #28 리뷰 L4).
+        # 오류로 막지 않는다: 실행 설정은 공장들이 같은 값을 쓰고, 공장마다 없는 신호(CDU 윤활유 온도 등)가 있다.
+        unknown = sorted(set(runtime.thermal_lag_sec) - {s.signal for s in plant.signals})
+        if unknown:
+            log.warning("%s thermal_lag_sec: 이 공장에 없는 신호 %s (오타가 아니면 무시해도 된다)", plant.plant.plant_id, unknown)
         self._lag_tau = {(e.equip_id, t.tag_id): runtime.thermal_lag_sec[t.signal]
                          for e in self.equipment for t in e.tags if t.signal in runtime.thermal_lag_sec}
-        self._lagged: dict[TagKey, tuple[int, float]] = {}
+        self._lagged: dict[TagKey, tuple[int | None, float, float]] = {}    # 태그 → (시각, 지연된 값, 그 시각 목표)
         self._sent: dict[TagKey, float] = {}       # 태그별 마지막으로 보낸 값 (고착이 붙잡는 값)
         self._held: dict[str, float] = {}          # 고착 사건별 붙잡은 값
 
@@ -220,12 +227,20 @@ class PlantGenerator:
         for t in self.tags:
             values = last_values.get(t.key)
             if values:
-                if self.physics is not None and t.key in self.physics.tag_keys:
-                    # 과거 계측값에는 유압 상태가 섞여 있으므로 잡음 상태로 복원하지 않는다.
+                zs = [zscore(v, t.mu, t.sigma) for v in values]
+                mech = (getattr(self.physics, "mech_keys", set()) | getattr(self.physics, "speed_keys", set())) \
+                    if self.physics is not None else set()
+                shifted = max(map(abs, zs)) > 3       # 고장 편차가 섞였다
+                if (self.physics is not None and t.key in self.physics.tag_keys) or (t.key in mech and shifted):
+                    # 과거 계측값에는 유압 상태가 섞여 있으므로 잡음 상태로 복원하지 않는다. 진동·베어링·팬 회전수(물리식 중심값)는
+                    # 고장 편차가 섞였을 때(|z| > 3)만 버린다(PR #28 리뷰 L1). 정상이면 이어받아야 이음매에서 Nelson 위반이 없다.
                     t.nelson, t.ep = NelsonState(), 0.0
                 else:
-                    zs = [zscore(v, t.mu, t.sigma) for v in values]
                     t.nelson, t.ep = NelsonState(zs), zs[-1]
+                if t.key in self._lag_tau and shifted:
+                    # 고장 편차가 있으면 온도 지연을 마지막 계측값에서 이어 간다(목표로 바로 뛰지 않게). 정상이면 잡음 섞인 값에서
+                    # 이어 가면 잡음이 τ 동안 서서히 빠지며 연속 상승·하강 규칙에 걸리므로 하지 않는다
+                    self._lagged[t.key] = (None, values[-1], values[-1])
                 self._sent[t.key] = values[-1]
             t.day = None
         if self._linked is not None:
@@ -250,21 +265,24 @@ class PlantGenerator:
         events = self.source.external(s0 - MAX_RECOVERY_SEC, s1)
         active = self._active(events)
         centers: dict[TagKey, dict[int, float]] = {}
-        physical = (self.physics.tag_keys | getattr(self.physics, "mech_keys", set())) if self.physics is not None else set()
+        physical = (self.physics.tag_keys | getattr(self.physics, "mech_keys", set()) | getattr(self.physics, "speed_keys", set())) \
+            if self.physics is not None else set()
         if physical.intersection(t.key for t in self.tags):
             plans = self.physics.parameter_plans(events)
             normal = self.physics.sensor_centers(self.physics.state(s0, self.physics.parameter_plans([])))
             centers = {key: {} for key in physical}
+            # 후속 펌프 자신의 고장(막힘·마모)은 그 펌프에서 바로 나타난다(정적 해에 그대로 남는다). 용기 유입은 그 고장을 뺀
+            # 앞쪽 사건만의 해로 정한다. 예전에는 후속 펌프 사건이 창에 있는 동안 완충을 매 시각 리셋·우회해, 그 사이 앞쪽 고장이
+            # 지연 없이 전달되고 사건이 창에서 빠질 때 정상 액위에서 다시 시작하는 가짜 과도가 생겼다(PR #28 리뷰 M2).
+            own = [e for e in events if e.equip_id == self._buffer_target] if self.buffer is not None else []
+            feed_plans = self.physics.parameter_plans([e for e in events if e not in own]) if own else None
             for ep in epochs:
                 states = self.physics.state(ep, plans)
                 for key, center in self.physics.sensor_centers(states).items():
                     centers[key][ep] = self.control[key][0] + (center - normal[key])    # 정상 해의 보정 잔차(최대 0.002σ)를 뺀다
                 if self.buffer is not None:       # 후속 펌프 값(유량·토출압·전류)에 용기를 거친 시간 차이만 더한다(2026-11-30 트윈-2)
-                    if any(e.equip_id == self._buffer_target and e.start <= ep for e in events):
-                        # 후속 펌프 자신의 고장(막힘·마모)은 그 펌프에서 바로 나타난다. 용기를 거쳐 늦추지 않고 정적 해를 쓴다
-                        self.buffer.reset()
-                        self.buffer.last = ep
-                        continue
+                    if feed_plans is not None and any(e.start <= ep for e in own):
+                        states = self.physics.state(ep, feed_plans)
                     st = states[self._buffer_index] if isinstance(states, list) else states
                     product = next(b for b in st.branches if b.branch_id == self._buffer_branch)
                     for key, delta in self.buffer.deviation(ep, _outflow(product)).items():
@@ -302,20 +320,27 @@ class PlantGenerator:
 
     def _thermal_lag(self, centers: dict[TagKey, dict[int, float]], epochs: range) -> None:
         """y ← y + (x − y)·(1 − e^(−Δt/τ)). 첫 시각(또는 시각이 되돌아간 경우)은 지연 없이 x 에서 시작한다.
-        남은 차이가 잡음의 0.1σ 아래면 x 로 맞춘다(지수 감쇠는 0 에 닿지 않아 회복 시각을 정할 수 없다. 화면에서는 보이지 않는 크기)."""
+        목표 x 가 멈춰 있고 남은 차이가 잡음의 0.1σ 아래면 x 로 맞춘다(지수 감쇠는 0 에 닿지 않아 회복 시각을 정할 수 없다.
+        화면에서는 보이지 않는 크기). 목표가 움직이는 동안은 맞추지 않는다: 매 시각 맞추면 r·τ < 0.1σ 인 느린 변화에는
+        지연이 아예 걸리지 않았다(PR #28 리뷰 L2). 재기동 직후(restore)는 마지막 계측값에서 이어 간다(L1, 시각 None)."""
         for key, tau in self._lag_tau.items():
             series = centers.get(key)
             if not series:
                 continue
             snap = LAG_SNAP_SIGMA * self.control[key][1]
             last = self._lagged.get(key)
+            if last is not None and last[0] is None:          # 재기동: 마지막 계측값을 직전 1초의 지연 상태로 본다
+                last = (epochs[0] - 1, last[1], series[epochs[0]])
             for ep in epochs:
                 x = series[ep]
-                y = x if last is None or ep <= last[0] else last[1] + (x - last[1]) * (1 - math.exp(-(ep - last[0]) / tau))
-                if abs(y - x) < snap:
+                if last is None or ep <= last[0]:
                     y = x
+                else:
+                    y = last[1] + (x - last[1]) * (1 - math.exp(-(ep - last[0]) / tau))
+                    if abs(y - x) < snap and x == last[2]:
+                        y = x
                 series[ep] = y
-                last = (ep, y)
+                last = (ep, y, x)
             self._lagged[key] = last
 
     def _measure(self, s0: int, s1: int):

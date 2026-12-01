@@ -202,6 +202,23 @@ flow:
 
 AE 학습용 정상 데이터: `python -m scripts.normal_data --out .cache/normal` (일반 모드, 조용한 정상, 같은 인자면 같은 파일).
 
+### 트윈 보강 설정·출력 (2026-11-28~30, synthetic)
+
+| 항목 | 어디 | 뜻 |
+| --- | --- | --- |
+| `thermal_lag_sec` | 실행 설정 | 신호 이름 → 1차 지연 시정수(초). 물리 온도 중심값만 늦춘다(베어링 300·윤활유 120·흡입·토출 온도 30). 키는 신호 이름이며, 그 공장에 없는 신호는 기동 때 경고 로그로 남는다 |
+| `dynamic_buffer` | 실행 설정 | 일반 모드 실시간 완충(제품 측 용기). 후속 펌프 유량·토출압·전류가 용기를 거쳐 늦게 따라온다. 완충 모델(정적 계산)은 정상 유입이 처음 깨질 때 만든다 |
+| `live_control` | `dynamic_<공장>_buffer.yaml` | 실시간 완충 전용 액위 제어(없으면 `control`). 시간 재생 `/dynamic` 은 늘 `control` |
+| `transition_sec` | `dynamic_<공장>_buffer.yaml` | 시간 재생에서 입력 유량이 새 정적 해로 접근하는 1차 시정수(기본 5초) |
+| basis `physics_mech` | 정적 계산 응답 | 진동·베어링 온도를 반경험 물리식(`simulator/physics/mechanical.py`)으로 낸 태그 |
+| 엔진 `static-v1.5` | 정적 계산 `model_version` | 압축기·블로어 회로, 진동·베어링 물리식, 공장 수지(`heat_follow`) 포함 |
+| `CC-FOULING`·`CC-SUCTION-RESTRICTION` | `config/fault_modes.yaml` | 원심 압축기 오염(헤드·효율 저하)·흡입 제한. 압축기 회로가 `impeller_wear`·`strainer_blockage` 를 같은 뜻으로 다시 쓴다 |
+
+- 정답지 영향 태그(`response_tags`, via `physics`)는 고장 모드가 끝까지 진행한 회로 해에서 정상 대비 1σ 이상 움직이는 태그다(진동·베어링, 유량비를 따르는 회로 포함, 움직이지 않는 회로 태그 제외). 회복 시간은 온도 지연이 있는 태그에 τ·ln(Δ/0.1σ) 를 더한다.
+- 공장 수지로 팬 회전수를 바꾸면(CDU F-8201) 회전수 태그(SI-8201A)도 같은 비로 바뀐다(트윈·정적 계산 모두).
+- 회로 밖 기어박스의 `GB-LUBE-WEAR` 윤활유 압력·온도 경험 효과는 회로 물리식과 같은 물리량(압력 −20 %, 온도 +10 K)이다(효과 크기 `rel` = μ 대비 비율).
+- 알려진 한계: RFCC C-1401 은 정적 계산 허용 범위 안인 `T-1401/speed_ratio=0.9` + `impeller_wear=1` 조합에서 해가 없다(`CalcError no_solution` 응답, 서버는 안전). 트윈 시나리오의 회전수 변화(0.02~0.25 %)는 이 영역에 가지 않는다. 실시간 완충의 용기 상태(액위·적분)는 재기동 때 복원하지 않고 정상 액위에서 다시 시작한다.
+
 ### 운전점 (`operating`)
 
 ```yaml

@@ -643,11 +643,13 @@ fault_modes:
         name: 윤활 성능 저하
         at_sec: 0
         # 트윈-3(2026-11-30): 압축기 회로가 축 사슬 기어박스를 물리로 풀면 윤활유 압력·온도·베어링·진동은 이 원인 값으로 계산한다.
-        # 아래 경험 효과는 회로가 이 기어박스를 계산하지 않을 때만 쓴다(크기는 물리식과 같게 맞췄다)
+        # 아래 경험 효과는 회로가 이 기어박스를 계산하지 않을 때만 쓴다. 윤활유 압력·온도 크기는 물리식(simulator/physics/mechanical.py
+        # LUBE_OIL_PRESSURE_REL 0.20·LUBE_OIL_TEMP_K 10)과 같은 물리량으로 맞춘다(PR #28 리뷰 M4: 예전 −6σ·+8σ 는 회로 기어박스 −110σ·+55.6σ 와
+        # 크게 달랐다). 마스터 σ 가 작아 σ 배수로는 큰 값이다. 진동·베어링 온도(σ 배수)는 물리식 GEAR_VIBRATION_Z·GEAR_BEARING_Z 와 같다
         hydraulic: [{parameter: lube_degradation, amount: 1.0, rise_sec: 900}]
         effects:
-          - { signal: oil_pressure, shape: ramp, z: -6, rise_sec: 900 }
-          - { signal: oil_temp, shape: ramp, z: 8, lag_sec: 60, rise_sec: 1200 }
+          - { signal: oil_pressure, shape: ramp, rel: -0.20, rise_sec: 900 }
+          - { signal: oil_temp, shape: ramp, delta: 10, lag_sec: 60, rise_sec: 1200 }
       - id: S2
         name: 치면 마모
         at_sec: 900

@@ -47,9 +47,10 @@ EQUATIONS = {
 
 
 def follow_keys(physics) -> set:
-    """공급 유량비를 따르는 회로의 물리·진동 태그 (physics_adapter.follow_sources)."""
+    """공급 유량비를 따르는 회로의 물리·진동·팬 회전수 태그 (physics_adapter.follow_sources)."""
     follow = getattr(physics, "follow", {})
-    return {k for i in follow for k in physics.adapters[i].tag_keys | getattr(physics.adapters[i], "mech_keys", set())}
+    return {k for i in follow for k in physics.adapters[i].tag_keys | getattr(physics.adapters[i], "mech_keys", set())
+            | getattr(physics.adapters[i], "speed_keys", set())}
 
 
 def open_plant(key: str) -> tuple[PlantConfig, object, object, PhysicsAdapter]:
