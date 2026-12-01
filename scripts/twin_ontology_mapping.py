@@ -98,7 +98,9 @@ def build(diag: Path) -> tuple[list[str], list[str]]:
                     problems.append(f"{tkey}: sensor_tag 불일치 {srow}")
                 if crow is None or crow["signal"] != t.signal or crow["unit"] != t.unit or int(crow["interval_sec"]) != interval:
                     problems.append(f"{tkey}: CSV 불일치 {crow}")
-                if node is None or tag_id not in node.get("tags", []) or (msensor and msensor["unit"] != t.unit):
+                # 온도 단위는 표기만 다른 같은 단위(degC·DEG C·°C)를 같게 본다(D14a 에서 압축기 온도 태그가 회로에 들어오며 드러남)
+                same = lambda a, b: a == b or {a, b} <= {"degC", "DEG C", "°C"}  # noqa: E731
+                if node is None or tag_id not in node.get("tags", []) or (msensor and not same(msensor["unit"], t.unit)):
                     problems.append(f"{tkey}: 3D 모델 노드·태그·단위 불일치")
                 role = adapter.roles[eid]
                 detail.append(f"| `{akey}` | `{tkey}` | {QUANTITY.get(t.signal, t.signal)} | {t.unit} · {srow and srow[5]} · "

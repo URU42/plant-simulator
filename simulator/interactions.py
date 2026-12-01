@@ -64,6 +64,11 @@ def coverage(plant: PlantConfig, runtime: RuntimeConfig, modes: dict[str, FaultM
                 if t.signal in RESPONSES[rule] and (rule not in ("I1", "I2") or derive_rule(by_id[eid].type, t) == rule):
                     # 일반 모드: 계산 태그는 입력의 변화를 계산식으로 따르고, I3 는 키운 만큼을 회로 해 위에 더한다
                     physical = (eid, t.tag_id) in tags and not (runtime.physics_general and (t.derive or rule == "I3"))
+                    owner = physics._owner.get(eid) if physics is not None and hasattr(physics, "_owner") else None
+                    if physical and getattr(owner, "overlay_unmapped", False):
+                        # 압축기 회로(D14a): 회로가 계산하지 않는 모드의 경험 효과·교호항은 회로 해 위에 그대로 얹힌다
+                        base = next((m for m in modes.values() if m.boost and m.boost.rule == rule), None)
+                        physical = base is not None and bool(physics.physical_parameters(base, eid))
                     rows.append({"rule": rule, "equip_id": eid, "tag_id": t.tag_id, "signal": t.signal,
                                  "model": response_model(rule, physical), "switchable": not physical})
     return rows

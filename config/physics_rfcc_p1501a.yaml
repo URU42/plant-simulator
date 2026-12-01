@@ -20,10 +20,10 @@ machine:
   rated_rise_pa: 800315.0
   efficiency: 0.7
 suction_pipe:
-  length_m: 15.0
+  length_m: 19.187
   diameter_m: 0.124
   darcy_factor: 0.02
-  minor_loss_k: 2.0
+  minor_loss_k: 1.3246774193548385
 discharge_pipe:
   length_m: 80.0
   diameter_m: 0.096

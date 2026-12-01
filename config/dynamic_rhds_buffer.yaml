@@ -1,0 +1,36 @@
+# D14c(2026-11-29) RHDS 제품 측 합성 완충/분배 대용모델 (synthetic assumption). 분리탑(FR) 물리 모델이 아니다.
+# 형식·식은 dynamic_cdu_buffer.yaml 과 같다. 회로: P-3101 → P-3101-S2 → … → FR → P-3102, 직렬.
+#   Qfeed = 결합 회로 입력 유량(병렬은 두 대 합계, 직렬은 1·2단이 같은 유량), alpha = 정상 P-3102 유량 / 정상 Qfeed
+# 수치는 CDU 설정을 옮긴 합성 값이다: 단면적은 설정 액위 2 m 에서 정상 체류 약 5.7분, 밸브 지름은 유량 제곱근 비례.
+provenance: synthetic assumption
+plant_id: RHDS
+circuit: coupled:P-3101
+node: FR
+feeds: [P-3101, P-3101-S2]
+target: P-3102
+vessel:
+  area_m2: 8.8
+  min_level_m: 0.3
+  max_level_m: 3.7
+  setpoint_m: 2.0
+  nozzle_elevation_m: 3.0
+valve:
+  diameter_m: 0.122
+  share_of_discharge_loss: 0.3
+  normal_opening: 0.5
+control:
+  mode: pi
+  gain: 1.0
+  integral_sec: 1200
+  min_opening: 0.05
+  max_opening: 1.0
+# 실시간 트윈 전용 제어(2026-11-30 트윈-2, synthetic): 비례만(평균 액위 제어). 반대쪽 넘침 없이 시정수 약 4~5분,
+# 5 % 안 정착 약 11분. 시간 재생(/dynamic)은 위 control(PI)을 그대로 쓴다. 액위 태그가 없어 정착 액위 차이(약 −0.08 m)는 보이지 않는다
+live_control:
+  mode: p
+  gain: 6.0
+  integral_sec: 1200         # 쓰지 않음(형식상 필수)
+  min_opening: 0.05
+  max_opening: 1.0
+dt_sec: 1
+max_duration_sec: 7200

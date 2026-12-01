@@ -19,9 +19,11 @@ from datetime import datetime, timezone
 from collector.storage import Storage
 from common.config_models import PlantConfig
 from common.timefmt import from_db, to_db
-from simulator.fault import (MAX_RECOVERY_SEC, RECOVERY_SEC, SPEEDS, Boost, FaultEvent, FaultMode, effect_start, holds_damage,
-                             plan)
+from simulator import cascade as cc
+from simulator.fault import (MAX_RECOVERY_SEC, RECOVERY_SEC, SEVERITY, SPEEDS, Boost, FaultEvent, FaultMode, effect_start,
+                             holds_damage, plan, with_severity)
 from simulator import instrument as im
+from simulator.model import LAG_SNAP_SIGMA
 from simulator.physics_adapter import PhysicsAdapter
 
 log = logging.getLogger("collector.anomaly_book")
@@ -32,7 +34,11 @@ class Busy(Exception):
 
 
 class CircuitBusy(Busy):
-    """같은 수력 회로에 진행·회복·미수리 손상 중인 물리 사건이 있다. 물리 파라미터 조합은 검증하지 않았으므로 한 번에 하나만 연다."""
+    """같은 수력 회로에 진행·회복·미수리 손상 중인 물리 사건이 이미 MAX_PER_CIRCUIT 개 있거나, 같은 설비의 같은 물리 파라미터가
+    아직 움직이고 있다(BING-145: 회로당 두 고장까지, 연쇄 사건은 세지 않는다)."""
+
+
+MAX_PER_CIRCUIT = 2
 
 
 class NotApplicable(Exception):
@@ -53,10 +59,25 @@ def _boost_row(b: Boost) -> dict:
     return row if b.factors else {k: v for k, v in row.items() if k not in ("factors", "shapes")}
 
 
+BUFFERED_SIGNALS = ("flow", "discharge_pressure", "redundant_discharge_pressure", "current")
+BUFFER_SETTLE_SEC = 900
+
+
 class AnomalyBook:
     def __init__(self, storage: Storage, plant: PlantConfig, modes: dict[str, FaultMode],
-                 instrument: im.InstrumentSchedule | None = None, physics: PhysicsAdapter | None = None) -> None:
+                 instrument: im.InstrumentSchedule | None = None, physics: PhysicsAdapter | None = None,
+                 thermal_lag: dict[str, float] | None = None, buffer_target: str | None = None, cascade: bool = False) -> None:
+        """cascade: 연쇄 규칙(BING-145)을 켠다. 수집 서버(PlantContext)는 켜고, 평가 묶음·검증 스크립트는 기본(끔)으로
+        예전 단일 고장 결과를 그대로 재현한다."""
         self.storage = storage
+        # 물리 온도 태그의 1차 지연(실행 설정 thermal_lag_sec, 2026-11-30): 생성기는 남은 차이가 0.1σ 아래로 줄 때 목표에 맞추므로
+        # 회복에 τ·ln(Δ/0.1σ) 를 더한다(Δ = 그 태그가 움직인 크기 σ, TagPlan.shift). 예전 3τ 는 큰 변화에서 짧았다
+        # (PR #28 리뷰 M1: GB-2301 윤활유 온도 +55.6σ, τ 120 s → 760 s 인데 360 s). 크기를 모르면 3τ.
+        signal_of = {(e.equip_id, t.tag_id): t.signal for e in plant.equipment_by_id().values() for t in e.tags}
+        self._lag_tau = {key: (thermal_lag or {})[sig] for key, sig in signal_of.items() if sig in (thermal_lag or {})}
+        # 실시간 완충(트윈-2): 후속 펌프 유량·토출압·전류는 용기를 거쳐 정착한다(시정수 약 5분 → 5 % 정착 약 11분). 회복에 15분을 더한다.
+        self._buffer_keys = {key for key, sig in signal_of.items()
+                             if buffer_target is not None and key[0] == buffer_target and sig in BUFFERED_SIGNALS}
         self.instrument = instrument
         self.plant = plant
         self.plant_id = plant.plant.plant_id
@@ -70,15 +91,22 @@ class AnomalyBook:
         self._events: dict[str, FaultEvent] = {}
         self._tags: dict[str, dict] = {}        # event_id → 태그별 적용 (손상이 남았는지 볼 때)
         self._high = -math.inf                  # 생성기가 external 로 물어본 구간 끝의 최대 (그 앞 표본은 이미 만들었다)
+        # 연쇄 규칙(BING-145): 이 공장 물리 회로에서 실제로 이어지는 쌍. 노출 상태는 (원인 사건, 쌍 순번, 그 쌍의 연쇄 수) → [시각, 노출]
+        self.links = cc.derive_links(plant, physics, self.modes) if cascade else []
+        self._exposure: dict[tuple[str, int, int], list[float]] = {}
         for r in storage.query_dicts("SELECT * FROM anomaly_event ORDER BY start_at"):
             mode = self.modes.get(r["mode"])
             if mode is None:        # 파일에서 빠진 고장 모드: 정답지에는 남고 생성에는 더 쓰지 않는다
                 log.warning("anomaly_event %s: unknown fault mode %s, not generated", r["event_id"], r["mode"])
                 continue
             p = json.loads(r["plan"])
+            severity, link = p.get("severity", "high"), p.get("cascade")      # 세기 기록 전 사건은 강(BING-145)
+            mode = (cc.cascade_mode(mode, link["rule"], link["parameter"], link["amount"], link["rise_sec"], link["damage"])
+                    if link else with_severity(mode, severity))
             self._events[r["event_id"]] = FaultEvent(r["event_id"], r["equip_id"], mode, _epoch(r["start_at"]),
                                                      _epoch(r["stop_requested_at"]), p.get("speed", 1),
-                                                     _epoch(r["repair_requested_at"]))
+                                                     _epoch(r["repair_requested_at"]), severity,
+                                                     link and link["of"], link and link["rule"])
             if not all("damage" in st for st in p["stages"]):
                 self._tags[r["event_id"]] = {}      # 손상 단계가 생기기 전(2026-11-23 전)에 주입한 사건: 손상이 남지 않는다
 
@@ -88,12 +116,22 @@ class AnomalyBook:
         return [m for m in self.modes.values() if m.applies_to(e) and self._plan(m, equip_id)]
 
     def _plan(self, mode: FaultMode, equip_id: str):
-        return (self.physics.tag_plan(mode, equip_id) if self.physics
-                else plan(self.plant, mode, equip_id, self.control))
+        result = (self.physics.tag_plan(mode, equip_id) if self.physics
+                  else plan(self.plant, mode, equip_id, self.control))
+        return {key: replace(tp, recovery=tp.recovery + self._lag_extra(key, tp))
+                if tp.via == "physics" and (key in self._lag_tau or key in self._buffer_keys) else tp for key, tp in result.items()}
+
+    def _lag_extra(self, key, tp) -> int:
+        extra = BUFFER_SETTLE_SEC if key in self._buffer_keys else 0
+        tau = self._lag_tau.get(key)
+        if tau is not None:
+            extra += math.ceil(tau * math.log(max(tp.shift / LAG_SNAP_SIGMA, 1.0))) if tp.shift else math.ceil(3 * tau)
+        return extra
 
     # --- EventSource ---------------------------------------------------------
     def external(self, start: float, end: float) -> list[FaultEvent]:
         with self._lock:
+            self._advance_cascades(end)
             self._high = max(self._high, end)
             return [e for e in self._events.values()
                     if e.start < end and (e.stop is None or e.stop + MAX_RECOVERY_SEC > start
@@ -110,9 +148,12 @@ class AnomalyBook:
         return self._held(e) and (e.repair is None or e.repair + recovery > at)
 
     def recovery(self, e: FaultEvent) -> float:
-        """고장 설비 자신의 태그 가운데 가장 느린 회복 시간 (하류 전파는 뺀다)."""
-        return max((tp.recovery for key, tp in self._plan(e.mode, e.equip_id).items() if key[0] == e.equip_id and tp.hop == 0),
-                   default=RECOVERY_SEC)
+        """고장 설비 자신의 태그 가운데 가장 느린 회복 시간 (하류 전파는 뺀다). 같은 회로 물리 태그가 완충을 거치면 그 정착까지 본다
+        (회로가 다 가라앉기 전 다음 고장을 넣지 않게, 2026-11-30 트윈-2)."""
+        plan_ = self._plan(e.mode, e.equip_id)
+        own = max((tp.recovery for key, tp in plan_.items() if key[0] == e.equip_id and tp.hop == 0), default=RECOVERY_SEC)
+        buffered = [tp.recovery for key, tp in plan_.items() if tp.via == "physics" and key in self._buffer_keys]
+        return max([own, *buffered])
 
     def _held(self, e: FaultEvent) -> bool:
         """멈춘 사건에 수리 전까지 남는 손상 효과가 있는가 (고친 뒤에도 True)."""
@@ -121,15 +162,37 @@ class AnomalyBook:
         return holds_damage(self._tags[e.event_id], e)
 
     # --- 주입·멈춤 -------------------------------------------------------------
-    def inject(self, equip_id: str, mode_id: str, at: float, speed: int = 1) -> FaultEvent:
-        """at(이미 만든 구간 끝보다 앞서면 그 끝)부터 멈출 때까지 가는 사건을 연다. speed 는 진행 속도(SPEEDS)."""
+    def circuit_blockers(self, equip_id: str, mode: FaultMode, at: float) -> list[str]:
+        """이 사건을 지금 열 수 없게 막는 같은 회로 물리 사건 (BING-145). 같은 설비의 같은 물리 파라미터가 아직 움직이면 그 사건,
+        아니면 연쇄가 아닌 물리 사건이 이미 MAX_PER_CIRCUIT 개면 그 사건들. 막는 것이 없으면 빈 목록."""
+        if self.physics is None:
+            return []
+        mine = set(self.physics.physical_parameters(mode, equip_id))
+        if not mine:
+            return []
+        circuit = self.physics.circuit_of(equip_id)
+        live = [e for e in self._events.values()
+                if self.physics.circuit_of(e.equip_id) == circuit and self._physical_effect_at(e, at)]
+        same = [e.event_id for e in live
+                if e.equip_id == equip_id and mine & set(self.physics.physical_parameters(e.mode, e.equip_id))]
+        if same:
+            return same
+        counted = [e.event_id for e in live if e.cascade_of is None]
+        return counted if len(counted) >= MAX_PER_CIRCUIT else []
+
+    def inject(self, equip_id: str, mode_id: str, at: float, speed: int = 1, severity: str = "high") -> FaultEvent:
+        """at(이미 만든 구간 끝보다 앞서면 그 끝)부터 멈출 때까지 가는 사건을 연다. speed 는 진행 속도(SPEEDS),
+        severity 는 고장 세기(low·mid·high = ×0.3·×0.6·×1.0, BING-145)."""
         if speed not in SPEEDS:
             raise NotApplicable(f"speed must be one of {SPEEDS}")
+        if severity not in SEVERITY:
+            raise NotApplicable(f"severity must be one of {tuple(SEVERITY)}")
         mode = self.modes.get(mode_id)
         if mode is None:
             raise NotApplicable(f"unknown fault mode {mode_id}")
         if not mode.applies_to(self.plant.equipment_by_id()[equip_id]):
             raise NotApplicable(f"fault mode {mode_id} does not apply to {equip_id}")
+        mode = with_severity(mode, severity)
         tags = self._plan(mode, equip_id)
         if not tags:
             raise NotApplicable(f"fault mode {mode_id} has no tag to move on {equip_id}")
@@ -137,36 +200,92 @@ class AnomalyBook:
             at = max(at, self._high)
             if any(e.equip_id == equip_id and (e.stop is None or e.stop > at) for e in self._events.values()):
                 raise Busy(equip_id)
-            if self.physics is not None and self.physics.physical_parameters(mode, equip_id):
-                circuit = self.physics.circuit_of(equip_id)
-                blocking = [e.event_id for e in self._events.values()
-                            if self.physics.circuit_of(e.equip_id) == circuit and self._physical_effect_at(e, at)]
-                if blocking:
-                    raise CircuitBusy(", ".join(blocking))
+            blocking = self.circuit_blockers(equip_id, mode, at)
+            if blocking:
+                raise CircuitBusy(", ".join(blocking))
             n = 1 + self.storage.query("SELECT COUNT(*) FROM anomaly_event")[0][0]
-            event = FaultEvent(f"FM-{self.plant_id}-{n:04d}", equip_id, mode, at, speed=speed)
-            stages = [{"id": s.id, "name": s.name, "at_sec": s.at_sec, "nelson_quiet": s.nelson_quiet, "damage": s.damage}
-                      for s in mode.stages]
-            applied = [{"equip_id": k[0], "tag_id": k[1], "stage": a.stage, "start_sec": a.start, "via": tp.via, "hop": tp.hop,
-                        "damage": a.damage, "recovery": tp.recovery, "boost_by": tp.boost and tp.boost.by_tags()}
-                       for k, tp in tags.items() for a in tp.applied]
-            boost = mode.boost and _boost_row(mode.boost)
-            physical = any(tp.via == "physics" for tp in tags.values())
-            recorded = {"stages": stages, "tags": applied, "unobserved": mode.unobserved,
-                        "code": mode.label.code, "speed": speed, "boost": boost}
-            if physical:
-                recorded["physical_parameters"] = [
-                    {"stage": stage.id, **change.model_dump()} for stage in mode.stages for change in stage.hydraulic
-                ]
-            self.storage.execute(
-                "INSERT INTO anomaly_event (event_id, equip_id, mode, kind, cause, action, expect, plan, start_at, stop_requested_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                (event.event_id, equip_id, mode.id, mode.label.kind, mode.label.cause, mode.label.action,
-                 None if physical or mode.expect is None else json.dumps(mode.expect, ensure_ascii=False),
-                 json.dumps(recorded, ensure_ascii=False), _db(at)))
-            self._events[event.event_id] = event
-            self._tags[event.event_id] = tags
+            event = FaultEvent(f"FM-{self.plant_id}-{n:04d}", equip_id, mode, at, speed=speed, severity=severity)
+            self._record(event, tags)
             return event
+
+    def _record(self, event: FaultEvent, tags: dict, cascade: dict | None = None) -> None:
+        """사건을 DB(정답지)와 메모리에 적는다. 태그별 적용·물리 파라미터는 세기를 반영한 크기다."""
+        mode, equip_id, at, speed = event.mode, event.equip_id, event.start, event.speed
+        stages = [{"id": s.id, "name": s.name, "at_sec": s.at_sec, "nelson_quiet": s.nelson_quiet, "damage": s.damage}
+                  for s in mode.stages]
+        applied = [{"equip_id": k[0], "tag_id": k[1], "stage": a.stage, "start_sec": a.start, "via": tp.via, "hop": tp.hop,
+                    "damage": a.damage, "recovery": tp.recovery, "boost_by": tp.boost and tp.boost.by_tags()}
+                   for k, tp in tags.items() for a in tp.applied]
+        boost = mode.boost and _boost_row(mode.boost)
+        physical = any(tp.via == "physics" for tp in tags.values())
+        recorded = {"stages": stages, "tags": applied, "unobserved": mode.unobserved,
+                    "code": mode.label.code, "speed": speed, "boost": boost, "severity": event.severity}
+        if cascade is not None:
+            recorded["cascade"] = cascade
+        if physical:
+            recorded["physical_parameters"] = [
+                {"stage": stage.id, **change.model_dump(), "amount": change.amount * mode.scale}
+                for stage in mode.stages for change in stage.hydraulic
+            ]
+        self.storage.execute(
+            "INSERT INTO anomaly_event (event_id, equip_id, mode, kind, cause, action, expect, plan, start_at, stop_requested_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+            (event.event_id, equip_id, mode.id, mode.label.kind, mode.label.cause, mode.label.action,
+             None if physical or mode.expect is None else json.dumps(mode.expect, ensure_ascii=False),
+             json.dumps(recorded, ensure_ascii=False), _db(at)))
+        if event.stop is not None:
+            self.storage.execute("UPDATE anomaly_event SET stop_requested_at = ? WHERE event_id = ?",
+                                 (_db(event.stop), event.event_id))
+        self._events[event.event_id] = event
+        self._tags[event.event_id] = tags
+
+    # --- 연쇄 (BING-145) -------------------------------------------------------
+    def _advance_cascades(self, end: float) -> None:
+        """원인 사건마다 연쇄 쌍의 노출을 end 까지 모으고, 문턱을 넘은 시각에 연쇄 사건을 연다(simulator.cascade).
+        이미 만든 구간(_high) 앞은 바뀌지 않으므로 같은 사건 기록이면 언제 계산해도 같은 시각에 열린다(재시작해도 같다)."""
+        if not self.links:
+            return
+        for cause in [e for e in self._events.values() if e.cascade_of is None]:
+            if cause.stop is not None and cause.stop <= self._high:
+                continue
+            # 원인 하나당 연쇄 하나(사용자 확정 2026-12-01): 그 원인의 연쇄 손상이 남아 있으면 더 열지 않는다. 고치면 우선순위가
+            # 가장 높은 규칙부터 다시 모은다(같은 규칙이면 재발). 같은 노출 문턱이라 예전에는 R1·R3·R4·R6 이 같은 초에 함께 열렸다.
+            opened = sorted((e for e in self._events.values() if e.cascade_of == cause.event_id), key=lambda e: e.start)
+            if opened and opened[-1].repair is None:
+                continue
+            mine = sorted(((idx, link) for idx, link in enumerate(self.links)
+                           if link.cause_equip == cause.equip_id and cause.mode.id in link.cause_modes),
+                          key=lambda x: (cc.PRIORITY.get(x[1].rule, len(cc.PRIORITY)), x[0]))
+            since = max(cause.start, opened[-1].repair) if opened else cause.start
+            for idx, link in mine:
+                key = (cause.event_id, idx, len(opened))
+                t, exposure = self._exposure.get(key, (since, 0.0))
+                if any(e.equip_id == link.target_equip and e.cascade_of is None and self.physics is not None
+                       and link.parameter in self.physics.physical_parameters(e.mode, e.equip_id)
+                       and self._physical_effect_at(e, t) for e in self._events.values()):
+                    self._exposure[key] = [max(t, end), exposure]     # 그 파라미터를 다른 사건이 움직이는 동안은 다음 규칙으로
+                    continue
+                t, exposure, fired, i = cc.advance(cause, link.drivers, t, exposure, end)
+                self._exposure[key] = [t, exposure]
+                if fired is not None:
+                    self._open_cascade(cause, link, fired, i)
+                break                                                  # 우선순위가 가장 높은 열 수 있는 규칙 하나만 모은다
+
+    def _open_cascade(self, cause: FaultEvent, link: cc.Link, at: float, i: float) -> FaultEvent:
+        base = self.modes[link.target_mode]
+        amount = cc.DAMAGE_PER_I * i if link.damage else i
+        rise = cc.RISE_PER_I / i if link.damage else cc.R7_RISE_SEC
+        # 재시작 때 DB 에서 같은 모드를 다시 만들 수 있게 반올림한 값으로 만든다
+        spec = {"of": cause.event_id, "rule": link.rule, "parameter": link.parameter, "amount": round(min(1.0, amount), 6),
+                "rise_sec": round(rise, 3), "damage": link.damage, "intensity": round(i, 4), "cause_equip": cause.equip_id}
+        mode = cc.cascade_mode(base, link.rule, link.parameter, spec["amount"], spec["rise_sec"], link.damage)
+        n = 1 + self.storage.query("SELECT COUNT(*) FROM anomaly_event")[0][0]
+        event = FaultEvent(f"FM-{self.plant_id}-{n:04d}", link.target_equip, mode, at, cause.stop, cause.speed,
+                           severity=cause.severity, cascade_of=cause.event_id, rule=link.rule)
+        self._record(event, self._plan(mode, link.target_equip), spec)
+        log.info("cascade %s %s: %s → %s (%s, I=%.2f)", event.event_id, link.rule, cause.equip_id, link.target_equip,
+                 link.parameter, i)
+        return event
 
     def stop(self, equip_id: str | None, at: float) -> tuple[float, list[str]]:
         """그 설비(None 이면 전체)의 안 멈춘 사건을 멈춘다. 멈춤 시각은 at(이미 만든 구간 끝보다 앞서면 그 끝)이며
@@ -174,6 +293,8 @@ class AnomalyBook:
         with self._lock:
             at = max(at, self._high)
             ids = [e.event_id for e in self._events.values() if (equip_id is None or e.equip_id == equip_id) and e.stop is None]
+            # 원인이 멈추면 그 연쇄 사건도 멈춘다: 손상은 그 크기로 남고(수리 필요), 온도 전달(R7)은 회복한다
+            ids += [e.event_id for e in self._events.values() if e.stop is None and e.cascade_of in ids and e.event_id not in ids]
             for event_id in ids:
                 self.storage.execute("UPDATE anomaly_event SET stop_requested_at = ? WHERE event_id = ?", (_db(at), event_id))
                 self._events[event_id] = replace(self._events[event_id], stop=at)
@@ -184,7 +305,13 @@ class AnomalyBook:
         (수리 시각, 고친 event_id 목록)을 돌려준다. 안 멈춘 사건은 건드리지 않는다 (먼저 멈춘다)."""
         with self._lock:
             at = max(at, self._high)
+            # 연쇄 사건은 원인이 살아 있어도 바로 고칠 수 있다(멈추고 같은 시각에 고친다). 원인이 남아 있으면 노출을 다시 모아 재발한다
+            live = [e.event_id for e in self._events.values() if e.equip_id == equip_id and e.stop is None and e.cascade_of]
+            for event_id in live:
+                self.storage.execute("UPDATE anomaly_event SET stop_requested_at = ? WHERE event_id = ?", (_db(at), event_id))
+                self._events[event_id] = replace(self._events[event_id], stop=at)
             ids = [e.event_id for e in self.damaged() if e.equip_id == equip_id]
+            ids += [i for i in live if i not in ids]
             for event_id in ids:
                 at = max(at, self._events[event_id].stop)
             for event_id in ids:
@@ -252,7 +379,10 @@ class AnomalyBook:
                         "expect": None if r["expect"] is None else json.loads(r["expect"]),
                         "code": p.get("code", 0), "speed": speed, "boost": p.get("boost"), "stages": stages, "response_tags": tags, "unobserved": p.get("unobserved", []),
                         "start_at": r["start_at"], "stop_requested_at": r["stop_requested_at"],
-                        "damage_remains": held, "repair_requested_at": r["repair_requested_at"], "end_at": end_at})
+                        "damage_remains": held, "repair_requested_at": r["repair_requested_at"], "end_at": end_at,
+                        # 고장 세기·연쇄(BING-145). 세기 기록 전 사건은 강, 연쇄가 아니면 cascade_of·rule 은 null
+                        "severity": p.get("severity", "high"), "cascade_of": (p.get("cascade") or {}).get("of"),
+                        "rule": (p.get("cascade") or {}).get("rule")})
             if "physical_parameters" in p:
                 out[-1]["physical_parameters"] = [x for x in p["physical_parameters"] if started(stage_at[x["stage"]])]
         out += self._instrument_key(equip_id, from_, to)

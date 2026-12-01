@@ -46,7 +46,7 @@ class LevelValve(StrictModel):
 
 
 class Control(StrictModel):
-    mode: Literal["pi", "manual"]
+    mode: Literal["pi", "p", "manual"]          # p: 비례만(평균 액위 제어, 적분 없음. 2026-11-30 실시간 트윈용)
     gain: float = Field(ge=0)
     integral_sec: Positive
     min_opening: float = Field(gt=0, le=1)
@@ -63,8 +63,13 @@ class BufferConfig(StrictModel):
     vessel: Vessel
     valve: LevelValve
     control: Control
+    # 실시간 트윈(LiveBuffer) 전용 제어. 없으면 control 을 쓴다. 시간 재생(/dynamic)은 늘 control 을 쓴다(2026-11-30 트윈-2)
+    live_control: Control | None = None
     dt_sec: int = Field(default=1, ge=1)
     max_duration_sec: int = Field(default=7200, ge=1)
+    # 펌프 기동·정지·원인 변경 순간 입력 쪽(유량·헤더·전류) 전이 시정수(초, synthetic 2026-11-30 트윈-2). 모터 가감속을 흉내 낸다.
+    # 액체 배관 관성은 1초 미만이라 넣지 않는다. 0 이면 이전처럼 즉시 바뀐다.
+    transition_sec: float = Field(default=5.0, ge=0)
 
 
 class BufferModel:
@@ -111,7 +116,7 @@ class BufferModel:
                            full_open_k=r_valve0 * 2 * (area * cfg.valve.normal_opening) ** 2 / self.rho)
         q, _ = self.outflow(v.setpoint_m, cfg.valve.normal_opening)
         if not math.isclose(q, self.q0, rel_tol=1e-9):
-            raise ValueError(f"정상 액위·개도의 P-8401A 유량 {q * 3600:.4f} m3/h 가 등가회로 정상점 {self.q0 * 3600:.4f} 과 다릅니다.")
+            raise ValueError(f"정상 액위·개도의 {cfg.target} 유량 {q * 3600:.4f} m3/h 가 등가회로 정상점 {self.q0 * 3600:.4f} 과 다릅니다.")
         keys = a.keys[cfg.target]
         self.keys = {s: keys[s] for s in ("flow", "discharge_pressure", "redundant_discharge_pressure", "current") if s in keys}
         self.centers0 = calc._normal_centers[cfg.circuit]
@@ -124,7 +129,7 @@ class BufferModel:
         return self.p_top + self.rho * GRAVITY_M_S2 * (level + self.cfg.vessel.nozzle_elevation_m)
 
     def outflow(self, level: float, opening: float) -> tuple[float, dict]:
-        """액위·개도 → (P-8401A 유량 m3/s, 상태). 기존 후속 펌프 식(DemandSide.boost)으로 푼다."""
+        """액위·개도 → (후속 펌프 유량 m3/s, 상태). 기존 후속 펌프 식(DemandSide.boost)으로 푼다."""
         p = self.suction(level)
         b = self.branch.booster
         r = self.r_pipe + self.valve.resistance(self.rho, opening)
@@ -135,7 +140,7 @@ class BufferModel:
 
         hi = math.sqrt(b.pump.shutoff_at(b.speed_rpm) / b.pump.curvature)
         if excess(0.0) <= 0:
-            raise CalcError("no_solution", "P-8401A 체절 양정이 출구 경계를 넘지 못합니다.", reason="no_solution")
+            raise CalcError("no_solution", f"{self.cfg.target} 체절 양정이 출구 경계를 넘지 못합니다.", reason="no_solution")
         lo = 0.0
         for _ in range(80):
             mid = (lo + hi) / 2
@@ -148,9 +153,16 @@ class BufferModel:
         if b.npsh is not None:
             _, npsha, _, _, cav = b.npsh.evaluate(q, p, self.rho, b.speed_rpm / b.pump.reference_speed_rpm, b.pump.rated_flow_m3_s)
             if npsha <= 0 or cav >= b.npsh.max_head_loss:
-                raise CalcError("no_solution", f"P-8401A 캐비테이션 모델 유효 범위 밖(NPSHa {npsha:.2f} m)", reason="cavitation_range")
+                raise CalcError("no_solution", f"{self.cfg.target} 캐비테이션 모델 유효 범위 밖(NPSHa {npsha:.2f} m)", reason="cavitation_range")
         eta = b.pump.efficiency * (1 - (b.npsh.efficiency_coupling if b.npsh else 0.0) * loss)
         return q, {"suction_abs_pa": p, "discharge_abs_pa": p + dp, "shaft_w": q * dp / eta}
+
+    def pump_state(self, q: float, p: float) -> dict:
+        """흡입 절대압 p 에서 유량 q 일 때 후속 펌프 상태(outflow 와 같은 식, 밸브·출구와 무관)."""
+        b = self.branch.booster
+        dp, loss = self.side.boost(self.branch, q, p)
+        eta = b.pump.efficiency * (1 - (b.npsh.efficiency_coupling if b.npsh else 0.0) * loss)
+        return {"suction_abs_pa": p, "discharge_abs_pa": p + dp, "shaft_w": q * dp / eta}
 
     def tag_values(self, q: float, state: dict) -> dict:
         """엔진 규칙 μ + (해 − 정상 해)."""
@@ -169,9 +181,9 @@ class BufferModel:
     def describe(self) -> dict:
         v, c = self.cfg.vessel, self.cfg.control
         hold = v.area_m2 * v.setpoint_m
-        return {"provenance": self.cfg.provenance, "model": "synthetic product-side buffer (not a distillation column model)",
+        return {"provenance": self.cfg.provenance, "model": "synthetic product-side buffer (not a separation column model)",
                 "node": self.cfg.node, "feeds": self.cfg.feeds, "target": self.cfg.target, "alpha": self.alpha,
-                "alpha_basis": "정상 P-8401A 유량 / 정상 입력 펌프 합계 유량",
+                "alpha_basis": f"정상 {self.cfg.target} 유량 / 정상 입력 유량(병렬 합계·직렬 한 줄)",
                 "normal_feed_m3_h": self.qfeed0 * 3600, "normal_out_m3_h": self.q0 * 3600,
                 "vessel": v.model_dump(), "normal_holdup_m3": hold, "residence_time_min": hold / (self.q0 * 3600) * 60,
                 "top_abs_pa": self.p_top, "level_to_suction": "흡입 절대압 = 상부압 + ρg(액위 + 노즐 높이차)",
@@ -222,7 +234,7 @@ class BufferModel:
         return self._run(static, duration, sample)
 
     def _check_scope(self, changes: dict, i: int) -> None:
-        """후속 펌프(P-8401A)와 그 태그를 직접 바꾸는 변경은 이 대용모델이 계산하지 않는다(정적 계산에서만 지원)."""
+        """후속 펌프(target)와 그 태그를 직접 바꾸는 변경은 이 대용모델이 계산하지 않는다(정적 계산에서만 지원)."""
         if not isinstance(changes, dict):
             raise CalcError("input_error", f"timeline[{i}].changes 는 M1 변경 목록 객체여야 합니다.")
         t = self.cfg.target
@@ -243,6 +255,8 @@ class BufferModel:
         stages: dict[tuple, str] = {}
         boundary = None
         seg_stats = None
+        qfeed_now = None
+        up_now: dict = {}
 
         def judge(t: int, values: dict) -> None:
             for key, value in values.items():
@@ -257,12 +271,19 @@ class BufferModel:
             t = step * dt
             while seg_index + 1 < len(static) and static[seg_index + 1][0] <= t:
                 seg_index += 1
-            at, changes, res, qfeed = static[seg_index]
+            at, changes, res, qfeed_target = static[seg_index]
+            # 입력 쪽 전이(1차 지연): 구간이 바뀐 순간 정적 해로 바로 뛰지 않는다
+            if qfeed_now is None or cfg.transition_sec == 0:
+                qfeed_now = qfeed_target
+            else:
+                qfeed_now += (qfeed_target - qfeed_now) * (1 - math.exp(-dt / cfg.transition_sec))
+            qfeed = qfeed_now
             if seg_stats is None or seg_stats["at_sec"] != at:
                 if seg_stats is not None:
                     segs.append(seg_stats)
                 instant = {(x["equip_id"], x["tag_id"]): x["value"] for x in res["tags"] if (x["equip_id"], x["tag_id"]) in self.keys.values()}
-                seg_stats = {"at_sec": at, "changes": changes, "feed_m3_h": qfeed * 3600, "product_in_m3_h": self.alpha * qfeed * 3600,
+                seg_stats = {"at_sec": at, "changes": changes, "feed_m3_h": qfeed_target * 3600,
+                             "product_in_m3_h": self.alpha * qfeed_target * 3600,
                              "instant": {k[1]: instant.get(k) for k in self.keys.values()},
                              "dynamic_min": {}, "dynamic_max": {}, "dynamic_end": {}}
             level = vol / area
@@ -283,13 +304,19 @@ class BufferModel:
             if (starved or over) and boundary != ("low" if starved else "high"):
                 boundary = "low" if starved else "high"
                 events.append({"t_sec": t, "kind": "boundary", "boundary": "low_level" if starved else "overflow",
-                               "text": "액위 하한: P-8401A 흡입 상실로 보고 유출을 유입까지 줄였습니다." if starved
+                               "text": f"액위 하한: {cfg.target} 흡입 상실로 보고 유출을 유입까지 줄였습니다." if starved
                                else "액위 상한: 넘친 양을 따로 적었습니다(실제로는 공급 차단·우회 필요)."})
             elif not (starved or over):
                 boundary = None
             values = {key: None for key in self.keys.values()} if starved else self.tag_values(q, state)
-            upstream = {(x["equip_id"], x["tag_id"]): x["value"] for x in res["tags"]
-                        if x["equip_id"] in cfg.feeds and x["signal"] in ("flow", "discharge_pressure", "current", "suction_pressure")}
+            target_up = {(x["equip_id"], x["tag_id"]): x["value"] for x in res["tags"]
+                         if x["equip_id"] in cfg.feeds and x["signal"] in ("flow", "discharge_pressure", "current", "suction_pressure")}
+            a = 1.0 if cfg.transition_sec == 0 else 1 - math.exp(-dt / cfg.transition_sec)
+            upstream = {}
+            for k, goal in target_up.items():
+                prev = up_now.get(k)
+                upstream[k] = goal if prev is None or goal is None else prev + (goal - prev) * a
+            up_now = upstream
             judge(t, {**upstream, **values})
             for key, value in values.items():
                 if value is None:
@@ -316,9 +343,9 @@ class BufferModel:
             "mode": "dynamic", "synthetic": True, "plant": self.calc.key, "plant_id": self.calc.plant.plant.plant_id,
             "model_version": self.version, "buffer": self.describe(),
             "assumptions": [
-                {"kind": "synthetic_buffer", "text": "AT 이후 경유 제품 측 합성 완충 용기다. 증류탑 물리·분리 계산이 아니며 액위는 관측 태그가 없다."},
-                {"kind": "fixed_split", "text": "제품 유입 = alpha × 입력 펌프 합계 유량(고정 분배). 공급 조성·온도에 따른 수율 변화는 계산하지 않는다."},
-                {"kind": "quasi_static_feed", "text": "입력 펌프 쪽(헤더·유량·전류)은 구간마다 정적 해로 즉시 바뀐다. 펌프 기동·정지 과도는 없다."},
+                {"kind": "synthetic_buffer", "text": f"{cfg.node} 이후 제품 측 합성 완충 용기다. 분리탑 물리·분리 계산이 아니며 액위는 관측 태그가 없다."},
+                {"kind": "fixed_split", "text": "제품 유입 = alpha × 입력 유량(고정 분배). 공급 조성·온도에 따른 수율 변화는 계산하지 않는다."},
+                {"kind": "quasi_static_feed", "text": f"입력 펌프 쪽(헤더·유량·전류)은 구간마다 정적 해를 따르되, 바뀐 유량은 시정수 {cfg.transition_sec:g} 초로 1차 접근한다(transition_sec). 펌프 기동·정지의 기계 과도는 없다."},
                 {"kind": "static_distinct", "text": "이 결과는 시간 재생(mode=dynamic)이다. M1 정적 계산(즉시 등가 전파)과 섞지 않는다."},
             ],
             "segments": segs, "events": events, "samples": samples,
@@ -328,7 +355,7 @@ class BufferModel:
 
 
 class DynamicRegistry:
-    """완충 설정이 있는 공장만 시간 재생을 지원한다(현재 CDU)."""
+    """완충 설정(config/dynamic_<공장>_buffer.yaml)이 있는 공장만 시간 재생을 지원한다(D14c 2026-11-29: 5개 공장)."""
 
     def __init__(self, registry, config: Path = ROOT / "config") -> None:
         self.models = {}
@@ -339,6 +366,9 @@ class DynamicRegistry:
 
     def get(self, key: str) -> BufferModel | None:
         return self.models.get(key)
+
+
+SNAP_SIGMA = 0.1      # 실시간 완충의 남은 차이가 이보다 작으면(σ 배수) 정상 상태로 맞춘다 (2026-11-30)
 
 
 class LiveBuffer:
@@ -354,32 +384,74 @@ class LiveBuffer:
 
     MAX_GAP_SEC = 3600
 
-    def __init__(self, path: Path, plant_key: str, qfeed_normal_m3_s: float) -> None:
-        self.model = BufferModel(PlantCalc(plant_key, config=path.parent), path)
-        if self.model.cfg.dt_sec != 1:
+    def __init__(self, path: Path, plant_key: str, qfeed_normal_m3_s: float, q0_m3_s: float | None = None) -> None:
+        """q0_m3_s: 생성기 회로 정상 해의 후속 펌프 유량. 주면 완충 모델(정적 계산 PlantCalc, 공장마다 1~5초)을 정상 유입이
+        처음 깨질 때 만든다(PR #28 리뷰 M5: 다섯 공장 생성기 기동 1.2 s → 17.5 s). 만들 때 모델 정상점과 같은지 확인한다."""
+        self.path, self.plant_key = path, plant_key
+        self.cfg = BufferConfig.model_validate(load_yaml(path))
+        if self.cfg.dt_sec != 1:
             raise ValueError("실시간 완충은 dt_sec = 1 만 지원합니다.")
         self.qfeed_normal = qfeed_normal_m3_s
-        self.keys = list(self.model.keys.values())
+        self.q0 = q0_m3_s
+        self._model: BufferModel | None = None
+        if q0_m3_s is None:
+            self.model          # 정상점을 모르면 지금 만든다
         self.reset()
 
+    @property
+    def model(self) -> BufferModel:
+        if self._model is None:
+            m = BufferModel(PlantCalc(self.plant_key, config=self.path.parent), self.path)
+            if self.q0 is not None and abs(self.q0 - m.q0) > 1e-9 * m.q0:
+                raise ValueError("실시간 완충의 정상 유출이 회로 정상 해의 후속 펌프 유량과 다릅니다.")
+            self._model, self.q0 = m, m.q0
+        return self._model
+
+    @property
+    def keys(self) -> list:
+        return list(self.model.keys.values())
+
     def reset(self) -> None:
-        cfg = self.model.cfg
+        cfg = self.cfg
         self.vol = cfg.vessel.area_m2 * cfg.vessel.setpoint_m
         self.integral, self.opening, self.last = 0.0, cfg.valve.normal_opening, None
         self.steady = True
 
-    def advance(self, epoch: int, qfeed_m3_s: float) -> dict:
-        """epoch 까지 적분하고 그 시각의 P-8401A 중심값(엔진 규칙 μ + 변화량)을 돌려준다."""
+    def deviation(self, epoch: int, qin_m3_s: float) -> dict:
+        """실시간 트윈용(2026-11-30 트윈-2): 정적 해의 후속 펌프 유량 qin 을 용기 유입으로 받아 epoch 까지 적분하고,
+        '용기를 거친 값 − 같은 유입에서 정착한 값'(태그별 변화량)을 돌려준다. 정적 해에 더하면 정착값은 정적 해와 같고
+        (후속 펌프 자신의 고장도 정적 해에 그대로 남는다) 앞쪽 변화만 용기 체류만큼 늦게 따라간다. 정상·정착이면 빈 dict."""
+        values = self.advance(epoch, qin_m3_s, inflow=True)
+        if not values:
+            return {}
+        # 기준: 지금 액위의 흡입압에서 유량이 qin 일 때. 비례 제어는 정착 액위가 설정값과 달라도 차이가 0 으로 간다.
+        level = max(self.vol / self.cfg.vessel.area_m2, self.cfg.vessel.min_level_m)
+        ref = self.model.tag_values(qin_m3_s, self.model.pump_state(qin_m3_s, self.model.suction(level)))
+        out = {k: values[k] - ref[k] for k in values}
+        # 정상 유입으로 돌아와 남은 차이가 모든 태그에서 0.1σ 아래면 정상 상태로 맞춘다(지수 접근은 0 에 닿지 않아 회복 시각이 없다)
+        if qin_m3_s == self.model.q0 or abs(qin_m3_s - self.model.q0) <= 1e-9 * self.model.q0:
+            if all(abs(d) < SNAP_SIGMA * self.model.calc.control[k][1] for k, d in out.items()):
+                self.reset()
+                self.last = epoch
+                return {}
+        return out
+
+    def advance(self, epoch: int, qfeed_m3_s: float, inflow: bool = False) -> dict:
+        """epoch 까지 적분하고 그 시각의 P-8401A 중심값(엔진 규칙 μ + 변화량)을 돌려준다.
+        inflow=True 면 qfeed_m3_s 를 용기 유입(제품 유량) 그대로 쓴다(고정 분배 alpha 를 쓰지 않는다)."""
         if self.last is None or epoch <= self.last or epoch - self.last > self.MAX_GAP_SEC:
             self.reset()
             self.last = epoch
-        m, cfg = self.model, self.model.cfg
-        v, c = cfg.vessel, cfg.control
-        area, span = v.area_m2, v.max_level_m - v.min_level_m
-        qin = m.q0 * qfeed_m3_s / self.qfeed_normal
-        if self.steady and qin == m.q0:
+        q0 = self.q0 if self.q0 is not None else self.model.q0
+        qin = qfeed_m3_s if inflow else q0 * qfeed_m3_s / self.qfeed_normal
+        if inflow and abs(qin - q0) <= 1e-9 * q0:
+            qin = q0
+        if self.steady and qin == q0:        # 정상 액위·정상 유입: 모델을 만들지 않고 건너뛴다
             self.last = epoch
             return {}
+        m, cfg = self.model, self.cfg
+        v, c = cfg.vessel, cfg.control
+        area, span = v.area_m2, v.max_level_m - v.min_level_m
         self.steady = False
         while self.last < epoch:
             q, _ = self._control_and_flow()
@@ -397,11 +469,14 @@ class LiveBuffer:
         return m.tag_values(q, state)
 
     def _control_and_flow(self, update: bool = True) -> tuple[float, dict]:
-        cfg = self.model.cfg
-        v, c = cfg.vessel, cfg.control
+        cfg = self.cfg
+        v, c = cfg.vessel, cfg.live_control or cfg.control
         level = max(self.vol / v.area_m2, v.min_level_m)
         opening = self.opening
-        if c.mode == "pi":
+        if c.mode == "p":
+            err = (level - v.setpoint_m) / (v.max_level_m - v.min_level_m)
+            opening = min(c.max_opening, max(c.min_opening, cfg.valve.normal_opening + c.gain * err))
+        elif c.mode == "pi":
             err = (level - v.setpoint_m) / (v.max_level_m - v.min_level_m)
             opening = cfg.valve.normal_opening + c.gain * (err + self.integral / c.integral_sec)
             clamped = min(c.max_opening, max(c.min_opening, opening))

@@ -153,6 +153,7 @@ class InjectBody(BaseModel):
     equip_id: str
     mode: str               # config/fault_modes.yaml 의 고장 모드 id
     speed: Literal[1, 3, 5, 10] = 1     # 진행 속도 (simulator.fault.SPEEDS)
+    severity: Literal["low", "mid", "high"] = "high"    # 고장 세기 하·중·강 = ×0.3·×0.6·×1.0 (BING-145, simulator.fault.SEVERITY)
 
 
 def require_live(request: Request, ctx: PlantContext) -> None:
@@ -207,15 +208,16 @@ async def inject_anomaly(request: Request, ctx: PlantContext = Depends(context))
         raise HTTPException(422, f"invalid body: {str(e)[:300]}")
     _require_equipment(ctx, body.equip_id)
     try:
-        event = await asyncio.to_thread(lambda: ctx.book.inject(body.equip_id, body.mode, event_time(ctx), body.speed))
+        event = await asyncio.to_thread(lambda: ctx.book.inject(body.equip_id, body.mode, event_time(ctx), body.speed, body.severity))
     except CircuitBusy as e:
-        raise HTTPException(409, f"hydraulic circuit busy ({e}): one physics scenario per circuit until it recovers")
+        raise HTTPException(409, f"hydraulic circuit busy ({e}): at most two physics scenarios per circuit, "
+                                 "and not the same parameter on the same equipment, until they recover")
     except Busy:
         raise HTTPException(409, f"{body.equip_id} has a live fault: stop it first")
     except NotApplicable as e:
         raise HTTPException(422, str(e))
     return {"event_id": event.event_id, "equip_id": event.equip_id, "mode": event.mode.id, "speed": event.speed,
-            "start_at": _utc(event.start)}
+            "severity": event.severity, "start_at": _utc(event.start)}
 
 
 @router.post("/anomalies/stop")
@@ -261,7 +263,8 @@ def _require_physics_operator_token(request: Request, ctx: PlantContext) -> None
 def damaged_anomalies(request: Request, ctx: PlantContext = Depends(context)):
     """멈췄지만 손상이 남아 아직 안 고친 사건 (화면의 수리 버튼용). 정답 분류는 싣지 않는다."""
     _require_physics_operator_token(request, ctx)
-    return [{"event_id": e.event_id, "equip_id": e.equip_id, "mode": e.mode.id, "start_at": _utc(e.start), "stop_requested_at": _utc(e.stop)}
+    return [{"event_id": e.event_id, "equip_id": e.equip_id, "mode": e.mode.id, "start_at": _utc(e.start), "stop_requested_at": _utc(e.stop),
+             "severity": e.severity, "cascade_of": e.cascade_of, "rule": e.rule}
             for e in ctx.book.damaged()]
 
 
@@ -269,7 +272,8 @@ def damaged_anomalies(request: Request, ctx: PlantContext = Depends(context)):
 def active_anomalies(request: Request, ctx: PlantContext = Depends(context)):
     """안 멈춘 고장 모드 사건: event_id·설비·모드·시작. 정답 분류는 싣지 않는다 (화면의 적용/해제 상태용)."""
     _require_physics_operator_token(request, ctx)
-    return [{"event_id": e.event_id, "equip_id": e.equip_id, "mode": e.mode.id, "speed": e.speed, "start_at": _utc(e.start)}
+    return [{"event_id": e.event_id, "equip_id": e.equip_id, "mode": e.mode.id, "speed": e.speed, "start_at": _utc(e.start),
+             "severity": e.severity, "cascade_of": e.cascade_of, "rule": e.rule}
             for e in ctx.book.active()]
 
 

@@ -19,3 +19,5 @@ instrument_faults:
   stuck: { per_equipment_per_week: 1.0, min_sec: 300, max_sec: 1800 }   # 설비당 주 1회, 태그 하나가 5~30분 고정
   dropout: { per_plant_per_day: 3, min_sec: 10, max_sec: 300 }       # 공장당 하루 3회, 설비 하나의 모든 태그가 10초~5분 빠짐
 physics: physics_cdu_twin.yaml   # D0 트윈: 결합 회로 + P-8303A(NPSH) + F-8201(팬)
+# 물리 온도 태그 1차 지연(초, synthetic 2026-11-30): 베어링은 금속이 데워지는 데 수 분, 압축기 가스 온도는 수십 초 걸린다고 가정
+thermal_lag_sec: { bearing_temp: 300, discharge_temp: 30, suction_temp: 30, oil_temp: 120 }

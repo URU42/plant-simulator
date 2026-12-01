@@ -1,0 +1,33 @@
+# synthetic assumption: C-2201 압축기 물리 회로(D14a). scripts/calibrate_compressors.py 로 생성.
+# 물성·곡선·저항·검증 최대 크기는 합성 설계 선택이며 현장 자료가 아니다. 정상 해는 마스터 운전점 μ 를 재현한다.
+#   basis: 마스터 정상 운전점 역산, synthetic assumption
+#   sigma: 0.240652
+#   interstage_abs_pa: 6.25266e+06
+compressor:
+  plant_id: HOU
+  unit_id: UNIT-HOU-02
+  equip_id: C-2201
+  provenance: synthetic assumption
+  driver: M-2201
+  atmospheric_pa: 101325.0
+  gas:
+    molar_mass_kg_kmol: 2.5
+    heat_capacity_ratio: 1.4
+    compressibility: 1.0
+  source_abs_pa: 2412164.006
+  suction_temp_k: 309.57
+  speed_rpm: 330.4
+  max_temperature_rise_k: 15.0
+  kind: reciprocating
+  stages:
+  - swept_m3_s: 0.5531417788932528
+    clearance: 0.1
+    sigma: 0.24065238263742922
+  - swept_m3_s: 0.2133921340142801
+    clearance: 0.1
+    sigma: 0.24065238263742922
+  intercooler_temp_k: 309.57
+  outlet_abs_pa: 15883611.620800002
+  discharge_coeff: 2965910.7790416
+  max_inlet_coeff: 1268697.9975276133
+  max_leak_fraction: 0.1376306750261445

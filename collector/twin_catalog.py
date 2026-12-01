@@ -15,7 +15,8 @@ OUTSIDE = "대표 수력 회로 밖 설비: 물리 계산이 없고 경험 신�
 EMPIRICAL = "물리 파라미터가 없는 경험 신호 모드라 이 트윈에서 주입하지 않습니다."
 NONE = "이 설비에 적용할 수 있는 시나리오가 없습니다."
 NOT_IDLE = "이 설비가 회복 중이거나 손상이 남아 있습니다. 수리·회복이 끝나면 주입할 수 있습니다."
-CIRCUIT_BUSY = "같은 수력 회로에서 {equip_id}의 시나리오가 진행·회복·손상 중입니다. 정지·수리 후 회복이 끝나면 주입할 수 있습니다."
+CIRCUIT_BUSY = "같은 수력 회로에서 시나리오 두 개({equip_id})가 진행·회복·손상 중입니다. 하나를 정지·수리해 회복이 끝나면 주입할 수 있습니다."
+SAME_PARAMETER = "이 설비의 같은 물리 파라미터를 움직이는 시나리오({equip_id})가 회복·손상 중입니다. 수리·회복이 끝나면 주입할 수 있습니다."
 
 
 def _state(book: AnomalyBook, equip_id: str, now: float) -> tuple[str, str | None]:
@@ -55,17 +56,10 @@ def _basis(plant: PlantConfig, book: AnomalyBook, physics, mode, equip_id: str, 
 def build_catalog(plant: PlantConfig, book: AnomalyBook, physics: PhysicsAdapter | None, now: float) -> dict:
     excluded: dict[str, str] = getattr(physics, "exclusions", {}) if physics is not None else {}
     notes: dict[str, str] = getattr(physics, "scenario_exclusions", {}) if physics is not None else {}
-    blockers: dict[str, str] = {}
-    if physics is not None:
-        for e in book._events.values():
-            circuit = physics.circuit_of(e.equip_id)
-            if circuit and circuit not in blockers and book._physical_effect_at(e, now):
-                blockers[circuit] = e.equip_id
     equipment = []
     for e in plant.equipment:
         role = physics.roles.get(e.equip_id) if physics else None
         circuit = physics.circuit_of(e.equip_id) if physics else None
-        circuit_blocker = blockers.get(circuit) if circuit else None
         state, active_mode = _state(book, e.equip_id, now)
         scenarios = []
         for mode in book.applicable(e.equip_id):
@@ -79,8 +73,12 @@ def build_catalog(plant: PlantConfig, book: AnomalyBook, physics: PhysicsAdapter
                 reason, blocked = "이 설비에 진행 중인 시나리오가 있습니다. 먼저 정지하세요.", "equipment_active"
             elif not physical and state != "idle":
                 reason, blocked = NOT_IDLE, "equipment_active"
-            elif physical and circuit_blocker is not None:
-                reason, blocked = CIRCUIT_BUSY.format(equip_id=circuit_blocker), "circuit_busy"
+            elif physical and (blocking := book.circuit_blockers(e.equip_id, mode, now)):
+                # 회로당 두 고장까지(BING-145, 연쇄 사건은 세지 않는다). 같은 설비의 같은 파라미터는 겹치지 않는다
+                ids = [book._events[i].equip_id for i in blocking]
+                same = all(x == e.equip_id for x in ids)
+                reason = (SAME_PARAMETER if same else CIRCUIT_BUSY).format(equip_id=", ".join(ids))
+                blocked = "equipment_active" if same else "circuit_busy"
             scenarios.append({
                 "mode": mode.id, "name": mode.name, "model": "physical" if physical else "empirical",
                 "supported": supported, "injectable": reason is None, "blocked_by": blocked, "reason": reason,
@@ -91,7 +89,9 @@ def build_catalog(plant: PlantConfig, book: AnomalyBook, physics: PhysicsAdapter
         equipment.append({
             "equip_id": e.equip_id, "name": e.name, "unit_id": e.unit_id, "type": e.type,
             "hydraulic_role": role, "circuit_id": circuit, "selectable": True, "state": state, "active_mode": active_mode,
-            "can_stop": state == "active", "can_repair": state == "damaged",
+            # 연쇄 손상(BING-145)은 진행 중에도 바로 수리할 수 있다(원인이 남아 있으면 다시 생긴다)
+            "can_stop": state == "active", "can_repair": state == "damaged" or any(
+                ev.equip_id == e.equip_id and ev.stop is None and ev.cascade_of for ev in book._events.values()),
             "scenarios": scenarios,
             "reason": None if supported else (NONE if not scenarios else (excluded.get(e.equip_id, OUTSIDE) if role is None else EMPIRICAL)),
         })

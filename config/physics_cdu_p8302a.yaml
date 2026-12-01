@@ -20,15 +20,15 @@ machine:
   rated_rise_pa: 540836.7474999999
   efficiency: 0.7
 suction_pipe:
-  length_m: 15.0
+  length_m: 6.562
   diameter_m: 0.264
   darcy_factor: 0.02
-  minor_loss_k: 2.0
+  minor_loss_k: 2.639242424242424
 discharge_pipe:
-  length_m: 80.0
+  length_m: 51.792
   diameter_m: 0.205
   darcy_factor: 0.02
-  minor_loss_k: 143.81679362484795
+  minor_loss_k: 146.56879362484796
 max_strainer_resistance_pa_s2_m6: 8772650.0
 max_impeller_head_loss: 0.1
 max_impeller_efficiency_loss: 0.2

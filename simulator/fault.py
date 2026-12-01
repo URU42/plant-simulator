@@ -46,6 +46,7 @@ class Effect(StrictModel):
     shape: Shape
     z: float | None = None              # 크기(σ 배수, 앞 효과에 더한다). to_limit 이 태그에 없을 때의 대안이기도 하다
     delta: float | None = None          # 크기(태그 단위, 예: +15 ℃). σ 가 설비마다 달라도 같은 물리량만큼 움직인다. z 보다 먼저 쓴다
+    rel: float | None = None            # 크기(운전점 μ 대비 비율, 예: −0.20 = 20 % 감소). delta 다음, z 보다 먼저 쓴다
     # 그 태그의 효과 합을 한계값까지 (margin 만큼 더: 목표 z = (한계 − μ)/σ × (1 + margin)). 앞 단계 step·ramp 가 남긴 수준을 빼고 그만큼만 움직인다
     to_limit: LimitName | None = None
     margin: float = 0.0
@@ -56,8 +57,8 @@ class Effect(StrictModel):
 
     @model_validator(mode="after")
     def _check(self) -> "Effect":
-        if self.z is None and self.to_limit is None and self.delta is None:
-            raise ValueError("effect needs z, delta or to_limit")
+        if self.z is None and self.to_limit is None and self.delta is None and self.rel is None:
+            raise ValueError("effect needs z, delta, rel or to_limit")
         if self.shape == "wobble" and self.period_sec is None:
             raise ValueError("wobble needs period_sec")
         if self.shape == "spike" and self.decay_sec <= 0:
@@ -82,8 +83,11 @@ class Propagation(StrictModel):
 
 
 # discharge_valve_restriction: 펌프 자체 토출 차단밸브(정적 계산 전용 모드 config/fault_modes_calc.yaml). 트윈 회로는 쓰지 않는다.
+# valve_leak: 왕복동 압축기 1단 밸브 누설 역류 비율(D14a, simulator.physics_compressor). 원심 압축기의 오염·흡입 제한은
+# impeller_wear·strainer_blockage 를 같은 뜻(헤드·효율 저하, 흡입 저항)으로 다시 쓴다.
 HydraulicParameter = Literal["strainer_blockage", "impeller_wear", "valve_restriction", "suction_temperature_rise",
-                             "discharge_valve_restriction"]
+                             "discharge_valve_restriction", "valve_leak",
+                             "lube_degradation", "gear_wear"]      # 기어박스 윤활 열화·치면 마모 (2026-11-30 트윈-3)
 
 
 class HydraulicEffect(StrictModel):
@@ -174,6 +178,9 @@ class FaultMode(StrictModel):
     unobserved: list[str] = []
     physics_only: bool = False
     boost: Boost | None = None          # 교호작용 (주입 설비의 효과만 키운다. 하류·축 전파 효과는 그대로)
+    # 고장 세기 배율(BING-145, 2026-12-01): 하 0.3·중 0.6·강 1.0. 파일에는 적지 않고 주입할 때 with_severity 로 정한다.
+    # 효과 크기(delta·rel·z, to_limit 목표)와 물리 파라미터 amount 에 곱한다. 강(1.0)은 예전 크기 그대로다
+    scale: float = Field(default=1.0, gt=0, le=1)
 
     @model_validator(mode="after")
     def _check(self) -> "FaultMode":
@@ -209,6 +216,15 @@ def load_fault_modes(path: str | Path) -> dict[str, FaultMode]:
 
 # --- 주입한 사건과 태그별 적용 ---------------------------------------------------
 SPEEDS = (1, 3, 5, 10)      # 진행 속도 (사용자 요청 2026-11-19, 시연용)
+# 고장 세기(BING-145, 사용자 확정 2026-12-01, 배율은 시연용): 강 = 지금까지의 크기. 예전 사건(세기 기록 없음)은 강으로 읽는다
+SEVERITY = {"low": 0.3, "mid": 0.6, "high": 1.0}
+Severity = Literal["low", "mid", "high"]
+
+
+def with_severity(mode: FaultMode, severity: str) -> FaultMode:
+    """세기를 반영한 고장 모드. 강은 그대로(같은 객체), 하·중은 scale 만 바꾼 복사본이다(id·단계 정의는 같다)."""
+    factor = SEVERITY[severity]
+    return mode if factor == mode.scale else mode.model_copy(update={"scale": factor})
 
 
 @dataclass(frozen=True)
@@ -225,6 +241,9 @@ class FaultEvent:
     stop: float | None = None
     speed: int = 1
     repair: float | None = None         # 수리 시각 (epoch 초). 손상 효과는 이때부터 회복한다
+    severity: str = "high"              # 고장 세기 (SEVERITY). 연쇄 사건은 원인 사건의 세기
+    cascade_of: str | None = None       # 연쇄 사건이면 원인 사건 event_id (BING-145)
+    rule: str | None = None             # 연쇄 규칙 R1~R8
 
 
 @dataclass(frozen=True)
@@ -289,6 +308,7 @@ class TagPlan:
     recovery: float = RECOVERY_SEC              # 멈춘 뒤 0 으로 가라앉는 시간
     boost: TagBoost | None = None               # 교호작용 (이 태그에 걸린 것)
     extra: "TagPlan | None" = None              # 회로 해(via physics) 위에 더하는 교호작용 몫
+    shift: float | None = None                  # 물리 태그(via physics)가 끝까지 진행했을 때 움직이는 크기(σ). 정답지 회복 시간용
 
 
 def _hop_effect(effect: Effect, hop: int) -> Effect | None:
@@ -299,13 +319,18 @@ def _hop_effect(effect: Effect, hop: int) -> Effect | None:
     return effect.model_copy(update={"z": z, "lag_sec": effect.lag_sec * hop, "rise_sec": effect.rise_sec * hop})
 
 
-def _target(effect: Effect, mu: float, sigma: float, limits, level: float) -> float | None:
+def _target(effect: Effect, mu: float, sigma: float, limits, level: float, scale: float = 1.0) -> float | None:
     """효과의 크기 z. to_limit 이 그 태그에 있으면 효과 합이 그 한계값(+margin)에 닿도록 지금까지 남은 수준(level)을 뺀 값,
-    없으면 delta/σ 나 z, 모두 없으면 None(이 태그에는 걸지 않는다)."""
+    없으면 delta/σ, rel·μ/σ, z 순, 모두 없으면 None(이 태그에는 걸지 않는다).
+    scale 은 고장 세기 배율이다. 한계 목표는 목표 합(한계까지 거리)에 곱한다: 앞 효과가 남긴 level 도 이미 같은 배율이므로
+    중 세기면 효과 합이 한계까지 거리의 0.6 에 머문다(한계에 닿지 않는다)."""
     bound = getattr(limits, effect.to_limit) if effect.to_limit and limits is not None else None
     if bound is not None:
-        return (bound - mu) / sigma * (1 + effect.margin) - level
-    return effect.delta / sigma if effect.delta is not None else effect.z
+        return scale * (bound - mu) / sigma * (1 + effect.margin) - level
+    if effect.delta is not None:
+        return scale * effect.delta / sigma
+    z = effect.rel * mu / sigma if effect.rel is not None else effect.z
+    return None if z is None else scale * z
 
 
 def plan(plant: PlantConfig, mode: FaultMode, equip_id: str,
@@ -341,7 +366,7 @@ def plan(plant: PlantConfig, mode: FaultMode, equip_id: str,
                         continue
                     key = (e.equip_id, t.tag_id)
                     level = sum(a.z for a in found.get(key, ()) if a.effect.shape in ("step", "ramp"))  # 앞 효과가 남긴 수준
-                    z = _target(effect, *design.get(key, control[key]), t.limits, level)
+                    z = _target(effect, *design.get(key, control[key]), t.limits, level, mode.scale)
                     if z is not None:
                         held = stage.damage and effect.shape in HELD
                         found.setdefault(key, []).append(Applied(stage.id, stage.at_sec + effect.lag_sec, effect, z, held))
@@ -486,9 +511,10 @@ def hydraulic_plan(mode: FaultMode) -> dict[HydraulicParameter, TagPlan]:
     effects: dict[HydraulicParameter, list[Applied]] = {}
     for stage in mode.stages:
         for change in stage.hydraulic:
-            effect = Effect(signal=change.parameter, shape="ramp", z=change.amount, rise_sec=change.rise_sec)
+            amount = change.amount * mode.scale         # 고장 세기 (BING-145)
+            effect = Effect(signal=change.parameter, shape="ramp", z=amount, rise_sec=change.rise_sec)
             effects.setdefault(change.parameter, []).append(
-                Applied(stage.id, stage.at_sec, effect, change.amount, stage.damage)
+                Applied(stage.id, stage.at_sec, effect, amount, stage.damage)
             )
     return {key: TagPlan(tuple(changes), (), via="physics", recovery=recovery_sec(key)) for key, changes in effects.items()}
 
