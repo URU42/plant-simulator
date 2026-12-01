@@ -217,6 +217,12 @@ AE 학습용 정상 데이터: `python -m scripts.normal_data --out .cache/norma
 - 정답지 영향 태그(`response_tags`, via `physics`)는 고장 모드가 끝까지 진행한 회로 해에서 정상 대비 1σ 이상 움직이는 태그다(진동·베어링, 유량비를 따르는 회로 포함, 움직이지 않는 회로 태그 제외). 회복 시간은 온도 지연이 있는 태그에 τ·ln(Δ/0.1σ) 를 더한다.
 - 공장 수지로 팬 회전수를 바꾸면(CDU F-8201) 회전수 태그(SI-8201A)도 같은 비로 바뀐다(트윈·정적 계산 모두).
 - 회로 밖 기어박스의 `GB-LUBE-WEAR` 윤활유 압력·온도 경험 효과는 회로 물리식과 같은 물리량(압력 −20 %, 온도 +10 K)이다(효과 크기 `rel` = μ 대비 비율).
+- 고장 세기·두 고장·연쇄(BING-145, 2026-12-01, 수치는 시연용):
+  - 세기 `severity` `low`·`mid`·`high`(하·중·강) = ×0.3·×0.6·×1.0. 강이 예전 크기다. 효과 `delta`·`rel`·`z`, 한계 목표(`to_limit`: 한계까지 거리 × 배율)와 물리 파라미터 `amount` 에 곱한다. 세기 기록이 없는 예전 사건은 강으로 읽는다. 정답지 물리 태그(1σ 이상)와 회복 시간도 세기별로 다시 계산한다.
+  - 같은 수력 회로에 다른 설비 고장을 두 개까지 연다(연쇄 사건은 세지 않는다). 같은 설비의 같은 물리 파라미터가 아직 움직이면(회복·손상 포함) 409. 같은 설비에 안 멈춘 사건이 있으면 예전처럼 409.
+  - 연쇄 규칙 R1~R8(`simulator/cascade.py`): 원인 강도 I = 세기 × 진행도. I > 0.4 인 동안 I × 진행 속도 × 초를 모아 600 이 되면 연쇄 손상을 연다(강은 I=1 이 바로 되면 10분, 중 16.7분, 하는 번지지 않는다. 실제로는 원인 ramp 때문에 펌프 흡입 악화 강 25분·마모 강 12.9분). 손상 크기 0.5 × I, 상승 1200/I 초(강 20분 → 0.5, 중 33분 → 0.3). 원인을 멈추면 연쇄도 멈추고 손상은 남는다(수리 필요). 연쇄만 고치면(진행 중에도 바로 수리 가능) 원인이 살아 있을 때 노출을 0 부터 다시 모아 재발한다. 연쇄는 다시 원인이 되지 않는다. 연쇄는 수집 서버(트윈·고장 패널)에서만 켜고, 평가 묶음(`scripts/eval_batch.py`)·검증 스크립트는 예전 단일 고장 결과를 그대로 재현하도록 끈다(`AnomalyBook(cascade=False)` 기본).
+  - 연쇄 시간(10분·20분)은 시연용으로 압축한 시간이다. 실제 마모·막힘 진행은 훨씬 느리다.
+  - 수집 서버의 연쇄는 환경 변수 `CASCADE_ENABLED`(기본 `true`)로 끌 수 있다. 실시간 수집기로 단독 고장 회귀 평가를 할 때 쓴다: 10배속에서 마모 주입 뒤 4분 대기 동안 후속 설비 연쇄가 생겨 단독 고장 정답과 달라진다(2026-12-01 평가에서 확인).
 - 알려진 한계: RFCC C-1401 은 정적 계산 허용 범위 안인 `T-1401/speed_ratio=0.9` + `impeller_wear=1` 조합에서 해가 없다(`CalcError no_solution` 응답, 서버는 안전). 트윈 시나리오의 회전수 변화(0.02~0.25 %)는 이 영역에 가지 않는다. 실시간 완충의 용기 상태(액위·적분)는 재기동 때 복원하지 않고 정상 액위에서 다시 시작한다.
 
 ### 운전점 (`operating`)
@@ -309,13 +315,13 @@ AE 학습용 정상 데이터: `python -m scripts.normal_data --out .cache/norma
 | 요청 | 동작 |
 | --- | --- |
 | `GET /{공장}/fault-modes` | 이 공장에서 걸 수 있는 고장 모드와 대상 설비·단계·`unobserved`. 정답 분류는 싣지 않는다 |
-| `POST /{공장}/anomalies` `{"equip_id","mode","speed"}` | 시뮬레이터 시각 기준 `ceil(sim_now)+3`초 첫 표본부터 사건 시작. `speed` 는 진행 속도 1·3·5·10 (기본 1). 201 + `{event_id, equip_id, mode, speed, start_at}` |
+| `POST /{공장}/anomalies` `{"equip_id","mode","speed","severity"}` | 시뮬레이터 시각 기준 `ceil(sim_now)+3`초 첫 표본부터 사건 시작. `speed` 는 진행 속도 1·3·5·10 (기본 1), `severity` 는 세기 `low`·`mid`·`high`(기본 `high`). 201 + `{event_id, equip_id, mode, speed, severity, start_at}` |
 | `POST /{공장}/anomalies/{equip_id}/stop` | 그 설비의 안 멈춘 사건을 `ceil(sim_now)+3`초에 멈추고 회복. 200 + `{"stopped": [event_id…], "stop_requested_at"}`. 사건이 없으면 404 |
 | `POST /{공장}/anomalies/stop` | 공장의 안 멈춘 사건 전부를 같은 방식으로 멈춘다. 200 + `{"stopped": [event_id…], "stop_requested_at"}`(없으면 빈 목록) |
-| `POST /{공장}/anomalies/{equip_id}/repair` | 그 설비의 멈췄지만 손상이 남은 사건을 `ceil(sim_now)+3`초에 고친다(손상 효과 회복). 200 + `{"repaired": [event_id…], "repair_requested_at"}`. 고칠 손상이 없으면(안 멈춘 사건 포함) 404 |
-| `GET /{공장}/anomalies/damaged` | 멈췄지만 손상이 남아 안 고친 사건 `[{event_id, equip_id, mode, start_at, stop_requested_at}]` (화면의 수리 버튼용) |
-| `GET /{공장}/anomalies/active` | 안 멈춘 고장 모드 사건 `[{event_id, equip_id, mode, start_at}]`. 정답 분류는 싣지 않는다 (화면의 적용/해제 상태용) |
-| `GET /{공장}/anomalies?equip_id=&from=&to=` | 정답지: `event_id`, `equip_id`, `mode`, `code`, `kind`, `cause`, `action`, `expect`, `stages`(단계별 시작), `response_tags`(태그·단계별 효과 시작, `via`: self·driven·process·utility, `hop`: 흐름 단계 — 2026-11-20 전 사건은 null), `unobserved`, `start_at`, `stop_requested_at`, `damage_remains`(멈춘 뒤 손상이 남았는가), `repair_requested_at`, `end_at`. `response_tags` 의 `damage` 는 수리 전까지 남는 효과. `boost` 는 교호작용 규칙(없으면 null), `response_tags[].boost_by` 는 교호작용으로 키운 효과의 by 태그. 고장 모드와 계측 이상(켰을 때)을 시작 순으로 함께 싣는다 |
+| `POST /{공장}/anomalies/{equip_id}/repair` | 그 설비의 멈췄지만 손상이 남은 사건을 `ceil(sim_now)+3`초에 고친다(손상 효과 회복). 진행 중인 연쇄 사건은 멈추고 같은 시각에 고친다. 200 + `{"repaired": [event_id…], "repair_requested_at"}`. 고칠 손상이 없으면(안 멈춘 일반 사건 포함) 404 |
+| `GET /{공장}/anomalies/damaged` | 멈췄지만 손상이 남아 안 고친 사건 `[{event_id, equip_id, mode, start_at, stop_requested_at, severity, cascade_of, rule}]` (화면의 수리 버튼용) |
+| `GET /{공장}/anomalies/active` | 안 멈춘 고장 모드 사건 `[{event_id, equip_id, mode, speed, start_at, severity, cascade_of, rule}]`. 정답 분류는 싣지 않는다 (화면의 적용/해제 상태용). 연쇄 사건이면 `cascade_of`(원인 event_id)·`rule`(R1~R8) |
+| `GET /{공장}/anomalies?equip_id=&from=&to=` | 정답지: `event_id`, `equip_id`, `mode`, `code`, `kind`, `cause`, `action`, `expect`, `stages`(단계별 시작), `response_tags`(태그·단계별 효과 시작, `via`: self·driven·process·utility, `hop`: 흐름 단계 — 2026-11-20 전 사건은 null), `unobserved`, `start_at`, `stop_requested_at`, `damage_remains`(멈춘 뒤 손상이 남았는가), `repair_requested_at`, `end_at`. `response_tags` 의 `damage` 는 수리 전까지 남는 효과. `boost` 는 교호작용 규칙(없으면 null), `response_tags[].boost_by` 는 교호작용으로 키운 효과의 by 태그. `severity`(세기, 예전 사건 `high`), `cascade_of`·`rule`(연쇄 사건이면 원인 event_id·R1~R8, 아니면 null), `physical_parameters[].amount` 는 세기를 반영한 크기. 고장 모드와 계측 이상(켰을 때)을 시작 순으로 함께 싣는다 |
 
 생성기가 이미 `ceil(sim_now)+3` 보다 뒤까지 표본을 만들었으면 그 끝으로 미룬다(이미 만든 표본은 바뀌지 않는다). 응답의 `start_at`·`stop_requested_at` 이 실제 시각이다.
 정답지(`GET /{공장}/anomalies`)는 `X-Eval-Token`(`EVAL_TOKEN`)만 받는다. `POST` 는 `/ingest` 와 같은 토큰 규칙(`INGEST_TOKEN` 이 있으면 `X-Ingest-Token`, 통합 실행인데 토큰이 없으면 403)이다. 그 밖의 오류: 분리 실행 409(`embedded only`), 생성기가 죽었으면 503(`simulator stopped…`),
@@ -347,7 +353,8 @@ AE 학습용 정상 데이터: `python -m scripts.normal_data --out .cache/norma
 
 ### 화면에서 고장 걸기
 
-첫 화면(공장 목록, 배포에서는 `/plant-sim/`) 아래 **고장 설정**에서 설비(공장별 묶음) → 고장 유형(그 설비에 걸 수 있는 모드) → 진행 속도(×1·×3·×5·×10) → 적용/해제를 고른다.
+첫 화면(공장 목록, 배포에서는 `/plant-sim/`) 아래 **고장 설정**에서 설비(공장별 묶음) → 고장 유형(그 설비에 걸 수 있는 모드) → 진행 속도(×1·×3·×5·×10) → 세기(강·중·하) → 적용/해제를 고른다.
+"적용 중"·"손상 남음" 줄에 세기와 연쇄(`연쇄 R4(FM-…에서)`)를 함께 보이고, 진행 중인 연쇄 손상도 **수리** 버튼으로 바로 고칠 수 있다. 화면에 "연쇄 시간(10분·20분)은 시연용으로 압축한 시간입니다." 안내가 있다.
 진행 속도는 단계 시작 시각과 ramp 상승을 1/속도로 줄인다. lag(응답 지연)·spike·wobble 모양·해제 뒤 회복(온도 300초, 그 밖 60초)은 실제 시간 그대로다(진동 주기를 줄이면 1초 표본에서 사라지고, spike 뒤에 맞춘 lag 를 줄이면 둘이 겹친다).
 예: 펌프 흡입 악화의 첫 정지 ×1 34분 → ×10 3.4분. 정답지의 `stages`·`response_tags` 시각도 이 규칙으로 계산하고 `speed` 를 싣는다.
 고장 유형에 "해제 후 손상 남음"이 붙은 모드는 손상 단계를 지나 해제하면 손상이 남는다. 그 설비를 고르면 **수리** 버튼이 나오고, 누르면 손상이 회복한다(온도 300초, 그 밖 60초). 화면의 "손상 남음" 줄에 안 고친 사건이 모두 나온다.

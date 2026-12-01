@@ -20,6 +20,9 @@
     <label>진행 속도 <select id="fp-speed">
       <option value="1">×1 (실제)</option><option value="3">×3</option><option value="5">×5</option><option value="10">×10</option>
     </select></label>
+    <label>세기 <select id="fp-severity">
+      <option value="high">강</option><option value="mid">중</option><option value="low">하</option>
+    </select></label>
     <button id="fp-btn" type="button" disabled>적용</button>
     <button id="fp-repair" type="button" class="repair" hidden>수리</button>
     <span id="fp-msg" class="muted" role="status"></span>
@@ -30,6 +33,10 @@
   </div>
   <p class="muted">진행 속도는 단계가 넘어가는 시각과 서서히 오르는 효과를 빠르게 합니다. 응답 지연, 순간 충격·진동의 모양, 해제 뒤 회복(60초)은 실제 시간 그대로입니다.
     "손상 남음"으로 표시된 고장은 해제해도 손상(진동·온도 상승 등)이 남고, 수리를 눌러야 회복합니다.</p>
+  <p class="muted">세기 강은 지금까지의 크기, 중·하는 그 0.6배·0.3배입니다. 같은 수력 회로에는 다른 설비에 고장을 두 개까지 걸 수 있습니다.
+    중 이상 고장이 오래 이어지면 앞 설비 고장이 뒤(또는 같은) 설비에 연쇄 손상을 만듭니다(목록에 "연쇄"로 표시). 연쇄 손상은 바로 수리할 수 있지만,
+    원인 고장이 남아 있으면 다시 생깁니다. 원인을 해제하면 연쇄 손상은 그 크기로 남아 수리가 필요합니다.</p>
+  <p class="muted" data-cascade-note>연쇄 시간(10분·20분)은 시연용으로 압축한 시간입니다.</p>
   <p id="fp-active" class="muted">적용 중: 불러오는 중</p>
   <p id="fp-damaged" class="muted">손상 남음: 불러오는 중</p>
 </section>
@@ -37,7 +44,9 @@
 (function () {
   const DATA = __PAGE_DATA__;
   const $ = (id) => document.getElementById(id);
-  const equipSel = $("fp-equip"), modeSel = $("fp-mode"), speedSel = $("fp-speed"), btn = $("fp-btn"), repairBtn = $("fp-repair"), msg = $("fp-msg"), tokenIn = $("fp-token");
+  const SEV = { high: "강", mid: "중", low: "하" };
+  const tagOf = (e) => (e.cascade_of ? ` 연쇄 ${e.rule}(${e.cascade_of}에서)` : ` 세기 ${SEV[e.severity] || "강"}`);
+  const equipSel = $("fp-equip"), modeSel = $("fp-mode"), speedSel = $("fp-speed"), sevSel = $("fp-severity"), btn = $("fp-btn"), repairBtn = $("fp-repair"), msg = $("fp-msg"), tokenIn = $("fp-token");
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -89,10 +98,10 @@
     active = next;
     damaged = hurt;
     $("fp-active").textContent = "적용 중: " + (active.size
-      ? [...active.entries()].map(([k, a]) => `${k.split("|")[1]} ${a.mode} ×${a.speed} (${kst(a.start_at)}부터)`).join(", ")
+      ? [...active.entries()].map(([k, a]) => `${k.split("|")[1]} ${a.mode} ×${a.speed}${tagOf(a)} (${kst(a.start_at)}부터)`).join(", ")
       : "없음");
     $("fp-damaged").textContent = "손상 남음: " + (damaged.size
-      ? [...damaged.entries()].map(([k, ds]) => ds.map((d) => `${k.split("|")[1]} ${d.mode} (${kst(d.stop_requested_at)} 해제)`).join(", ")).join(", ")
+      ? [...damaged.entries()].map(([k, ds]) => ds.map((d) => `${k.split("|")[1]} ${d.mode}${tagOf(d)} (${kst(d.stop_requested_at)} 해제)`).join(", ")).join(", ")
       : "없음");
   }
 
@@ -104,13 +113,13 @@
       o.textContent = `${m.name} (${m.mode})${m.damage ? " · 해제 후 손상 남음" : ""}`;
       return o;
     }));
-    if (a) { modeSel.value = a.mode; speedSel.value = String(a.speed); }
+    if (a) { modeSel.value = a.mode; speedSel.value = String(a.speed); sevSel.value = a.severity || "high"; }
     else if (list.some((m) => m.mode === keep)) modeSel.value = keep;
-    modeSel.disabled = speedSel.disabled = !!a;
+    modeSel.disabled = speedSel.disabled = sevSel.disabled = !!a;
     btn.disabled = !v;
     btn.textContent = a ? "해제" : "적용";
     btn.classList.toggle("stop", !!a);
-    repairBtn.hidden = !damaged.has(v);
+    repairBtn.hidden = !damaged.has(v) && !(a && a.cascade_of);     // 연쇄 손상은 진행 중에도 바로 수리할 수 있다
     repairBtn.disabled = false;
   }
 
@@ -145,9 +154,9 @@
     try {
       const r = a
         ? await fetch(url(key, `anomalies/${encodeURIComponent(equip)}/stop`), { method: "POST", headers: h })
-        : await fetch(url(key, "anomalies"), { method: "POST", headers: h, body: JSON.stringify({ equip_id: equip, mode: modeSel.value, speed: Number(speedSel.value) }) });
+        : await fetch(url(key, "anomalies"), { method: "POST", headers: h, body: JSON.stringify({ equip_id: equip, mode: modeSel.value, speed: Number(speedSel.value), severity: sevSel.value }) });
       const body = await r.json().catch(() => ({}));
-      if (r.ok) msg.textContent = a ? `해제했습니다 (${kst(body.stop_requested_at)})` : `적용했습니다 (${body.event_id} ×${body.speed}, ${kst(body.start_at)}부터)`;
+      if (r.ok) msg.textContent = a ? `해제했습니다 (${kst(body.stop_requested_at)})` : `적용했습니다 (${body.event_id} ×${body.speed} 세기 ${SEV[body.severity] || "강"}, ${kst(body.start_at)}부터)`;
       else msg.textContent = failed(r, body);
     } catch (e) {
       msg.textContent = "실패: " + e;

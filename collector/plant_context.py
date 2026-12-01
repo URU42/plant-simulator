@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import os
+
 from collector.anomaly_book import AnomalyBook
 from collector.data_stream import DataStream
 from collector.ingest import IngestResult, Rejection
@@ -26,6 +28,9 @@ from simulator.fault import FaultMode
 from simulator.physics_adapter import PhysicsAdapter, PhysicsBundle, load_physics
 from simulator.instrument import InstrumentSchedule
 from common.timefmt import from_db, to_db
+
+# 연쇄 고장(BING-145). 기본 켬. 단독 고장 회귀 평가처럼 연쇄 없이 돌려야 할 때만 CASCADE_ENABLED=false.
+CASCADE_ENABLED = os.environ.get("CASCADE_ENABLED", "true").strip().lower() not in ("0", "false", "no")
 
 
 
@@ -74,7 +79,7 @@ class PlantContext:
         return cls(key=entry.key, plant=plant, runtime=runtime, storage=storage, jobs=JobRunner(storage, plant, runtime),
                    broadcaster=Broadcaster(), listing=equipment_listing(plant, runtime, physics), tag_keys=storage.tag_keys(),
                    loop=loop, book=AnomalyBook(storage, plant, modes, _instrument(plant, runtime), physics, runtime.thermal_lag_sec,
-                                    _buffer_target(runtime)),
+                                    _buffer_target(runtime), cascade=CASCADE_ENABLED),
                    data_stream=DataStream.from_url(redis_url, entry.key) if redis_url and not (simulation_control and runtime.twin) else None)
 
     def set_live(self, at: float) -> None:

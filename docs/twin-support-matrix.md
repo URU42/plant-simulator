@@ -4,6 +4,8 @@
 
 > 2026-12-01: D14a(압축기·블로어·구동기 회로)·트윈-3(기어박스 윤활)·트윈-4(공장 수지) 반영. 각 공장의 `회로:` 줄과 표는 `collector/twin_catalog.py` 를 트윈 실행 설정(`runtime_<공장>_twin.yaml`)으로 돌린 결과로 다시 만들었다. 바뀐 행의 검증 칸은 "D14a·트윈-3 생성기 시험(PR #28)"이며 브라우저 E2E·DB 감사는 다시 하지 않았다. 바뀌지 않은 행은 예전 검증 기록을 그대로 둔다.
 
+> 2026-12-01 BING-145: 고장 세기(하·중·강)·같은 회로 두 고장·연쇄 규칙 R1~R8 을 더했다. 아래 표의 주입 가능 여부(대기 상태 기준)는 바뀌지 않았고, 맨 끝에 연쇄 규칙 쌍 표를 붙였다.
+
 작성 기준일 2026-11-24(오후 D0 재게이트·D1·D2 반영, 밤 D4 재검증 반영). 트윈 카탈로그(`collector/twin_catalog.py`)와 같은 날 실행 기록으로 생성. AI 편집 정리본이며 팀 승인 문서가 아니다. 물리 계수는 synthetic assumption 이다.
 
 - **트윈 주입**: 트윈 패널·`/simulation/control` 에서 허용하는 조합(서버 강제, 그 외 422).
@@ -141,3 +143,61 @@
 | P-4102 | downstream `coupled:P-4101` | PM-IMPELLER-WEAR | 예 | physical | — | D2-A 생성기 시험·D2-B Modelica·D4 브라우저 E2E·DB 감사 통과 |  |
 | P-4103 | 회로 밖 | PM-SUCTION-LOSS | 아니오 | empirical | — | 주입 차단(UI·서버) | 분별탑 환류 펌프: FR→P-4103→FR 루프와 탑 내부 수력을 계산하지 않으며 전류 태그가 없습니다. |
 
+## 연쇄 규칙 쌍 (BING-145, 2026-12-01)
+
+`simulator/cascade.derive_links` 를 트윈 실행 설정으로 돌린 결과다. 원인 설비의 원인 모드가 중 이상 세기로 오래 이어지면 대상 설비에 연쇄 사건(대상 모드의 물리 파라미터 하나, 손상)을 연다. 시간은 시연용으로 압축했다(README "트윈 보강 설정·출력").
+
+| 공장 | 규칙 | 원인 설비 | 원인 모드 | 대상 설비 | 대상 모드(파라미터) |
+| --- | --- | --- | --- | --- | --- |
+| CDU | R1 | P-8101A | PM-SUCTION-LOSS | P-8101A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R1 | P-8101B | PM-SUCTION-LOSS | P-8101B | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R1 | P-8303A | PM-SUCTION-HOT, PM-SUCTION-LOSS | P-8303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R1 | P-8401A | PM-SUCTION-LOSS | P-8401A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R2 | P-8101A | PM-IMPELLER-WEAR | P-8401A | PM-SUCTION-LOSS (`strainer_blockage`) |
+| CDU | R2 | P-8101B | PM-IMPELLER-WEAR | P-8401A | PM-SUCTION-LOSS (`strainer_blockage`) |
+| CDU | R3 | P-8101A | PM-DISCHARGE-VALVE-RESTRICTION, PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8101B | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R3 | P-8101B | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8101A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R4 | P-8101A | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8401A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R4 | P-8101B | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8401A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R5 | P-8101A | PM-DISCHARGE-VALVE-RESTRICTION | P-8101A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R6 | P-8101A | PM-DISCHARGE-VALVE-RESTRICTION, PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R6 | P-8101B | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| CDU | R6 | P-8401A | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-8303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| HOU | R1 | P-2101 | PM-SUCTION-LOSS | P-2101 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| HOU | R1 | P-2101-S2 | PM-SUCTION-LOSS | P-2101-S2 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| HOU | R1 | P-2701 | PM-SUCTION-LOSS | P-2701 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| HOU | R2 | P-2101 | PM-IMPELLER-WEAR | P-2101-S2 | PM-SUCTION-LOSS (`strainer_blockage`) |
+| HOU | R2 | P-2101-S2 | PM-IMPELLER-WEAR | P-2701 | PM-SUCTION-LOSS (`strainer_blockage`) |
+| HOU | R4 | P-2101 | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-2101-S2 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| HOU | R4 | P-2101-S2 | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-2701 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| HOU | R8 | C-2301 | CC-SUCTION-RESTRICTION | C-2301 | CC-FOULING (`impeller_wear`) |
+| RFCC | R1 | P-1101A | PM-SUCTION-LOSS | P-1101A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R1 | P-1101B | PM-SUCTION-LOSS | P-1101B | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R1 | P-1303A | PM-SUCTION-LOSS | P-1303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R2 | P-1101A | PM-IMPELLER-WEAR | P-1303A | PM-SUCTION-LOSS (`strainer_blockage`) |
+| RFCC | R2 | P-1101B | PM-IMPELLER-WEAR | P-1303A | PM-SUCTION-LOSS (`strainer_blockage`) |
+| RFCC | R3 | P-1101A | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-1101B | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R3 | P-1101B | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-1101A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R4 | P-1101A | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-1303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R4 | P-1101B | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-1303A | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RFCC | R8 | B-1201 | CC-SUCTION-RESTRICTION | B-1201 | CC-FOULING (`impeller_wear`) |
+| RFCC | R8 | C-1401 | CC-SUCTION-RESTRICTION | C-1401 | CC-FOULING (`impeller_wear`) |
+| RHDS | R1 | P-3101 | PM-SUCTION-LOSS | P-3101 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RHDS | R1 | P-3101-S2 | PM-SUCTION-LOSS | P-3101-S2 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RHDS | R1 | P-3102 | PM-SUCTION-LOSS | P-3102 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RHDS | R2 | P-3101 | PM-IMPELLER-WEAR | P-3101-S2 | PM-SUCTION-LOSS (`strainer_blockage`) |
+| RHDS | R2 | P-3101-S2 | PM-IMPELLER-WEAR | P-3102 | PM-SUCTION-LOSS (`strainer_blockage`) |
+| RHDS | R4 | P-3101 | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-3101-S2 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RHDS | R4 | P-3101-S2 | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-3102 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| RHDS | R8 | C-3101 | CC-SUCTION-RESTRICTION | C-3101 | CC-FOULING (`impeller_wear`) |
+| VRDS | R1 | P-4101 | PM-SUCTION-LOSS | P-4101 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| VRDS | R1 | P-4101-S2 | PM-SUCTION-LOSS | P-4101-S2 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| VRDS | R1 | P-4102 | PM-SUCTION-LOSS | P-4102 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| VRDS | R2 | P-4101 | PM-IMPELLER-WEAR | P-4101-S2 | PM-SUCTION-LOSS (`strainer_blockage`) |
+| VRDS | R2 | P-4101-S2 | PM-IMPELLER-WEAR | P-4102 | PM-SUCTION-LOSS (`strainer_blockage`) |
+| VRDS | R4 | P-4101 | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-4101-S2 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| VRDS | R4 | P-4101-S2 | PM-IMPELLER-WEAR, PM-SUCTION-LOSS | P-4102 | PM-IMPELLER-WEAR (`impeller_wear`) |
+| VRDS | R8 | C-4101 | CC-SUCTION-RESTRICTION | C-4101 | CC-FOULING (`impeller_wear`) |
+
+규칙 뜻: R1 흡입 손실 → 같은 펌프 마모 · R2 앞 펌프 마모 파편 → 뒤 펌프 스트레이너 막힘 · R3 병렬 펌프 한쪽 고장 → 다른 쪽 과부하 마모 · R4 앞 펌프 막힘·마모 → 뒤 펌프 NPSH 부족 → 뒤 펌프 마모 · R5 토출 제한 저유량 → 같은 펌프 마모 · R6 상류 회로 유량 저하 → 하류 단일 펌프 저유량 마모(회로 간) · R7 흡입 유체 온도 → 뒤 펌프 흡입 온도 전달(손상 아님) · R8 원심 압축기 흡입 제한 → 서지 → 임펠러 손상.
+R7(흡입 온도 전달)은 원인 모드 `PM-SUCTION-HOT` 을 트윈에서 걸 수 있는 펌프(CDU P-8303A)의 공정 하류에 물리 회로 펌프가 없어 현재 쌍이 없다.

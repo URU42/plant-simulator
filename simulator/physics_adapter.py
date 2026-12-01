@@ -443,7 +443,7 @@ class PhysicsBundle:
         self.speed_keys = {key for adapter in self.adapters for key in getattr(adapter, "speed_keys", set())}
         self.follow = follow_sources(plant, self.adapters)
         self._normal_total = {i: self.adapters[i].solve().total_flow_m3_s for i in set(self.follow.values())}
-        self._responses: dict[tuple[str, str], dict[TagKey, float]] = {}
+        self._responses: dict[tuple, dict[TagKey, float]] = {}
         coupled = next((a for a in self.adapters if isinstance(a, PhysicsAdapter)), self.adapters[0])
         # 기존 호출부(정답 장부·목록) 호환: 첫 결합 회로의 입력·후속 설비와 설정
         self.primary = coupled.primary
@@ -507,7 +507,9 @@ class PhysicsBundle:
 
     def response(self, mode: FaultMode, equip_id: str) -> dict[TagKey, float]:
         """고장 모드의 물리 파라미터가 모든 단계 끝까지 진행했을 때 회로 해(공장 수지 추종 포함)의 태그별 |변화|/σ."""
-        key = (mode.id, equip_id)
+        # 세기(scale)·연쇄 사건의 물리 파라미터 크기가 다르면 응답도 다르다(BING-145): 파라미터 정의까지 키에 넣는다
+        key = (mode.id, equip_id, mode.scale,
+               tuple((s.at_sec, s.damage, tuple((h.parameter, h.amount, h.rise_sec) for h in s.hydraulic)) for s in mode.stages))
         if key not in self._responses:
             parameters = self.physical_parameters(mode, equip_id)
             if not parameters:
