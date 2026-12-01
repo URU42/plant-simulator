@@ -33,6 +33,9 @@ RULES = {
     "R7": "흡입 유체 온도 → 뒤 펌프 흡입 온도 전달(손상 아님)",
     "R8": "원심 압축기 흡입 제한 → 서지 → 임펠러 손상",
 }
+# 원인 하나에 걸 수 있는 규칙이 여럿이면 이 순서로 하나만 연다(사용자 확정 2026-12-01: 원인과 가까운 손상부터).
+# 같은 펌프(R1·R5·R8) > 뒤 펌프 마모(R4) > 뒤 스트레이너(R2) > 병렬 짝(R3) > 회로 간(R6) > 온도 전달(R7)
+PRIORITY = {"R1": 0, "R5": 1, "R8": 2, "R4": 3, "R2": 4, "R3": 5, "R6": 6, "R7": 7}
 SUCTION = frozenset({"PM-SUCTION-LOSS", "PM-SUCTION-HOT"})
 FLOW_LOSS = frozenset({"PM-SUCTION-LOSS", "PM-SUCTION-HOT", "PM-IMPELLER-WEAR", "PM-DISCHARGE-VALVE-RESTRICTION"})
 

@@ -248,24 +248,28 @@ class AnomalyBook:
         for cause in [e for e in self._events.values() if e.cascade_of is None]:
             if cause.stop is not None and cause.stop <= self._high:
                 continue
-            for idx, link in enumerate(self.links):
-                if link.cause_equip != cause.equip_id or cause.mode.id not in link.cause_modes:
-                    continue
-                done = sorted((e for e in self._events.values() if e.cascade_of == cause.event_id and e.rule == link.rule
-                               and e.equip_id == link.target_equip), key=lambda e: e.start)
-                if done and done[-1].repair is None:
-                    continue        # 연쇄 손상이 아직 남았다 (고치면 다시 모은다)
-                key = (cause.event_id, idx, len(done))
-                t, exposure = self._exposure.get(key, (max(cause.start, done[-1].repair) if done else cause.start, 0.0))
+            # 원인 하나당 연쇄 하나(사용자 확정 2026-12-01): 그 원인의 연쇄 손상이 남아 있으면 더 열지 않는다. 고치면 우선순위가
+            # 가장 높은 규칙부터 다시 모은다(같은 규칙이면 재발). 같은 노출 문턱이라 예전에는 R1·R3·R4·R6 이 같은 초에 함께 열렸다.
+            opened = sorted((e for e in self._events.values() if e.cascade_of == cause.event_id), key=lambda e: e.start)
+            if opened and opened[-1].repair is None:
+                continue
+            mine = sorted(((idx, link) for idx, link in enumerate(self.links)
+                           if link.cause_equip == cause.equip_id and cause.mode.id in link.cause_modes),
+                          key=lambda x: (cc.PRIORITY.get(x[1].rule, len(cc.PRIORITY)), x[0]))
+            since = max(cause.start, opened[-1].repair) if opened else cause.start
+            for idx, link in mine:
+                key = (cause.event_id, idx, len(opened))
+                t, exposure = self._exposure.get(key, (since, 0.0))
                 if any(e.equip_id == link.target_equip and e.cascade_of is None and self.physics is not None
                        and link.parameter in self.physics.physical_parameters(e.mode, e.equip_id)
                        and self._physical_effect_at(e, t) for e in self._events.values()):
-                    self._exposure[key] = [max(t, end), exposure]     # 그 파라미터를 다른 사건이 움직이는 동안은 겹치지 않는다
+                    self._exposure[key] = [max(t, end), exposure]     # 그 파라미터를 다른 사건이 움직이는 동안은 다음 규칙으로
                     continue
                 t, exposure, fired, i = cc.advance(cause, link.drivers, t, exposure, end)
                 self._exposure[key] = [t, exposure]
                 if fired is not None:
                     self._open_cascade(cause, link, fired, i)
+                break                                                  # 우선순위가 가장 높은 열 수 있는 규칙 하나만 모은다
 
     def _open_cascade(self, cause: FaultEvent, link: cc.Link, at: float, i: float) -> FaultEvent:
         base = self.modes[link.target_mode]
