@@ -32,7 +32,7 @@ HEADER = ("P-8101A", "PI-8101B")
 def coupled(config_dir):
     plant = load_plant(config_dir / "plant_cdu.yaml")
     runtime = load_runtime(config_dir / "runtime_cdu.yaml").model_copy(update={
-        "physics_general": False, "dynamic_buffer": None, "physics": config_dir / "physics_cdu_integrated.yaml", "units": ["UNIT-CDU-01", "UNIT-CDU-07"],
+        "physics_general": False, "physics": config_dir / "physics_cdu_integrated.yaml", "units": ["UNIT-CDU-01", "UNIT-CDU-07"],
     })
     modes = load_fault_modes(config_dir / "fault_modes.yaml")
     storage = Storage(":memory:")
@@ -257,12 +257,11 @@ def test_simulation_observations_returns_only_bounded_observations(coupled, conf
 
 
 def test_live_dynamic_buffer_delays_product_and_keeps_normal(config_dir):
-    """일반 모드 + dynamic_buffer(2026-11-30 트윈-2): 정상은 완충 없는 생성과 같고, 입력 펌프 마모로 줄어든 P-8401A 유량은
-    용기를 거쳐 늦게 따라가며 결국 정적 해(완충 없음)와 같은 값으로 간다. 창을 나눠 생성해도 한 번에 생성한 것과 같다."""
+    """일반 모드 + dynamic_buffer: 정상은 완충 없는 생성과 같고, 입력 펌프 마모는 P-8401A 유량을 서서히(완충) 끌어내린다.
+    창을 나눠 생성해도(상태를 이어 감) 한 번에 생성한 것과 같다."""
     plant = load_plant(config_dir / "plant_cdu.yaml")
-    buffered = load_runtime(config_dir / "runtime_cdu.yaml")
-    assert buffered.dynamic_buffer is not None
-    base = buffered.model_copy(update={"dynamic_buffer": None})
+    base = load_runtime(config_dir / "runtime_cdu.yaml")
+    buffered = base.model_copy(update={"dynamic_buffer": config_dir / "dynamic_cdu_buffer.yaml"})
     modes = load_fault_modes(config_dir / "fault_modes.yaml")
 
     def run(runtime, windows):
@@ -277,35 +276,13 @@ def test_live_dynamic_buffer_delays_product_and_keeps_normal(config_dir):
         storage.close()
         return out
 
-    whole = run(buffered, [(0, 3000)])
-    split = run(buffered, [(0, 400), (400, 3000)])
-    plain = run(base, [(0, 3000)])
+    whole = run(buffered, [(0, 1200)])
+    split = run(buffered, [(0, 400), (400, 1200)])
+    plain = run(base, [(0, 1200)])
     assert {(s.equip_id, s.tag_id, s.ts): s.value for s in whole} == {(s.equip_id, s.tag_id, s.ts): s.value for s in split}
     at = lambda samples, sec: _values(samples, sec)
     assert at(whole, 50) == at(plain, 50)                                   # 사건 전 정상은 같다
     assert at(whole, 1190)[FLOW] == at(plain, 1190)[FLOW]                    # 입력 펌프 자체는 바꾸지 않는다
     drop = lambda samples, sec: at(samples, 50)[PRODUCT] - at(samples, sec)[PRODUCT]
-    assert drop(plain, 400) > 1                                              # 정적 해는 제품 유량이 줄어든다
-    assert 0 < drop(whole, 120) < drop(plain, 120)                            # 완충: 늦게 따라간다
-    gap = lambda sec: abs(drop(whole, sec) - drop(plain, sec))
-    assert gap(2990) < gap(400) and gap(2990) < 0.2 * drop(plain, 2990)       # 시간이 지나면 정적 해로 정착한다
-
-def test_live_buffer_does_not_delay_the_product_pumps_own_fault(config_dir):
-    """트윈-2(2026-11-30): 후속 펌프(P-8401A) 자신의 막힘은 그 펌프에서 바로 나타난다. 실시간 완충을 거쳐 늦추지 않는다."""
-    plant = load_plant(config_dir / "plant_cdu.yaml")
-    buffered = load_runtime(config_dir / "runtime_cdu.yaml")
-    base = buffered.model_copy(update={"dynamic_buffer": None})
-    modes = load_fault_modes(config_dir / "fault_modes.yaml")
-
-    def run(runtime):
-        storage = Storage(":memory:")
-        seed_master(storage, plant)
-        book = AnomalyBook(storage, plant, modes, physics=PlantGenerator(plant, base).physics)
-        book.inject("P-8401A", "PM-SUCTION-LOSS", EPOCH + 60, 10)
-        out = PlantGenerator(plant, runtime, book).generate(START, START + timedelta(seconds=400))
-        storage.close()
-        return out
-
-    whole, plain = run(buffered), run(base)
-    for sec in (120, 240, 390):
-        assert _values(whole, sec)[PRODUCT] == _values(plain, sec)[PRODUCT]
+    assert drop(whole, 1190) > drop(plain, 1190) + 5                         # 고정 분배 완충: 공급 감소가 제품 유량 감소로 이어진다
+    assert drop(whole, 400) < drop(whole, 1190)                              # 서서히(완충) 내려간다

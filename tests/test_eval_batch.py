@@ -202,9 +202,7 @@ def test_damage_stays_until_repair(pairs):
     tag = {t["tag_id"]: t for t in fixed["tags"]}
     assert not fixed["damage_remains"]
     assert _t(tag["VI-I-GB3101"]["restored_at"]) == _t(fixed["repaired_at"]) + 60
-    # 트윈-2·3(2026-11-30): 기어박스 베어링 온도는 물리식(윤활 열화·치면 마모)에 1차 지연 300초가 걸려, 수리 뒤 큰 편차(약 20σ)가
-    # 0.1σ 안으로 돌아오는 데 25분 넘게 걸린다. 실행 창(2700초) 안에 회복하지 않는다
-    assert tag["TI-B-GB3101"]["restored_at"] is None and fixed["restored_at"] is None
+    assert _t(tag["TI-B-GB3101"]["restored_at"]) == _t(fixed["repaired_at"]) + 300 == _t(fixed["restored_at"])
     assert _t(tag["PI-LO-GB3101"]["restored_at"]) == _t(fixed["released_at"]) + 60 < _t(fixed["repaired_at"])
 
 
@@ -213,8 +211,7 @@ def test_event_times_are_ordered(pairs, case):
     event = pairs(case.name)[1][1][2]["events"][0]
     t = {k: _t(event[k]) for k in ("injected_at", "first_response_at", "first_observed_at", "released_at")}
     assert t["injected_at"] < t["first_response_at"] <= t["first_observed_at"] < t["released_at"]
-    # gear-repaired 도 베어링 온도 지연(300초)으로 창 안에 회복하지 않는다(test_damage_stays_until_repair)
-    assert (event["restored_at"] is None) == (case.name in ("gear-damaged", "gear-repaired"))
+    assert (event["restored_at"] is None) == (case.name == "gear-damaged")
     if event["restored_at"]:
         assert _t(event["restored_at"]) > (_t(event["repaired_at"]) if event["repaired_at"] else t["released_at"])
     assert event["code"] == (1 if case.scenario == "normal_load" else 0)

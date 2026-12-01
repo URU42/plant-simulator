@@ -131,11 +131,6 @@ def test_physical_tags_get_no_synthetic_effect(key, plants, modes, config_dir):
         for m in modes.values():
             if m.applies_to(e):
                 active = gen._active([FaultEvent(f"{e.equip_id}-{m.id}", e.equip_id, m, 0.0)])
-                owner = gen.physics._owner.get(e.equip_id)
-                # 예외(D14a): 압축기 회로는 회로가 계산하지 않는 모드(서지 맥동·저유량·액체 유입 등)의 경험 효과를 자기 회로 태그에 얹는다.
-                if getattr(owner, "overlay_unmapped", False) and not gen.physics.physical_parameters(m, e.equip_id):
-                    assert not (set(active) & gen.physics.tag_keys) - owner.tag_keys, (e.equip_id, m.id)
-                    continue
                 assert not set(active) & gen.physics.tag_keys, (e.equip_id, m.id)
 
 
@@ -144,13 +139,10 @@ def test_interaction_switch_leaves_physical_tags_alone(plants, modes, config_dir
     ev = FaultEvent("E", "P-8303A", modes["PM-SUCTION-HOT"], START.timestamp())
     runs = [PlantGenerator(plant, rt, Fixed(ev), off).generate(START + timedelta(seconds=1500), START + timedelta(seconds=1520))
             for off in (frozenset(), frozenset(RULES))]
-    physics = PlantGenerator(plant, rt).physics
-    tags = physics.tag_keys | physics.mech_keys
+    tags = PlantGenerator(plant, rt).physics.tag_keys
     on, off = ({(s.equip_id, s.tag_id, s.ts): s.value for s in r} for r in runs)
     assert {k: v for k, v in on.items() if k[:2] in tags} == {k: v for k, v in off.items() if k[:2] in tags}
-    # 트윈-3(2026-11-30): P-8303A 진동은 NPSH 여유로 계산하는 물리 태그다(흡입 고온 → 여유 감소 → 진동 증가가 식 안에 있다).
-    # 그래서 교호작용 스위치를 따르지 않는다. 이전에는 경험 신호라 스위치를 따랐다
-    assert ("P-8303A", "VI-8303A") in tags
+    assert any(on[k] != off[k] for k in on if k[:2] == ("P-8303A", "VI-8303A"))        # 경험 신호는 스위치를 따른다
 
 
 def test_coverage_marks_the_model_kind(plants, modes, config_dir):

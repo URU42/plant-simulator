@@ -218,10 +218,7 @@ def test_each_mode_changes_only_its_planned_tags(config_dir, modes, mode_id):
     end = T0 + timedelta(minutes=3)
     base, hit = by_tag(PlantGenerator(plant, rt).generate(T0, end)), by_tag(PlantGenerator(plant, rt, Fixed([ev])).generate(T0, end))
     changed = {k for k in base if base[k] != hit[k]}
-    gen = PlantGenerator(plant, rt)
-    planned = set(gen.physics.tag_plan(modes[mode_id], target))      # 회로가 계산하는 사건이면 회로의 물리 태그 전부
-    if gen.physics.physical_parameters(modes[mode_id], target):
-        planned |= gen.physics.mech_keys      # 회로 해를 따르는 진동·베어링(D14b)
+    planned = set(PlantGenerator(plant, rt).physics.tag_plan(modes[mode_id], target))      # 회로가 계산하는 사건이면 회로의 물리 태그 전부
     driven_speed = {k for k in base if plant.tag_by_key()[k].signal == "speed"}
     assert changed and changed <= planned | driven_speed, (mode_id, changed - planned)
 

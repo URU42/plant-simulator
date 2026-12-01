@@ -10,7 +10,7 @@ from simulator.calc_api import create_app
 from simulator.dynamic_buffer import BufferModel, DynamicRegistry
 from simulator.static_calc import ROOT, CalcError, Registry
 
-REG = Registry(plants=("cdu", "hou", "rfcc", "rhds", "vrds"))   # D14c: 5개 공장 완충
+REG = Registry(plants=("cdu", "hou"))
 DYN = DynamicRegistry(REG)
 MODEL = DYN.get("cdu")
 STOP = {"stops": [{"equip_id": "P-8101B"}]}
@@ -41,9 +41,8 @@ def variant(tmp_path: Path, **control) -> BufferModel:
     return BufferModel(REG.get("cdu"), path)
 
 
-def test_cdu_buffer_normal_point_matches_the_equivalent_circuit():
-    # D14c(2026-11-29): 완충 설정이 5개 공장으로 넓어졌다. 이 테스트는 CDU 정상점을 본다(다른 공장은 아래 테스트).
-    assert sorted(DYN.models) == ["cdu", "hou", "rfcc", "rhds", "vrds"]
+def test_only_cdu_has_a_buffer_and_normal_point_matches_the_equivalent_circuit():
+    assert list(DYN.models) == ["cdu"]
     d = MODEL.describe()
     assert d["alpha"] == pytest.approx(210.108 / 802.694, rel=1e-4)
     assert d["normal_out_m3_h"] == pytest.approx(MU, abs=0.01)
@@ -70,8 +69,7 @@ def test_one_pump_stop_is_buffered_at_first():
     run = RUNS["sustained"]
     at = {s["t_sec"]: s for s in run["samples"]}
     assert at[300]["product_in_m3_h"] == pytest.approx(MODEL.alpha * at[300]["feed_m3_h"])
-    # 정지 순간 입력 쪽은 모터 감속 시정수(transition_sec 5초)로 내려간다(2026-11-30 트윈-2): 즉시 계단이 아니고 30초 안에 끝난다
-    assert 0 < at[290]["product_in_m3_h"] - at[300]["product_in_m3_h"] < 80 < at[290]["product_in_m3_h"] - at[330]["product_in_m3_h"]
+    assert at[290]["product_in_m3_h"] - at[300]["product_in_m3_h"] > 80
     assert MU - at[360]["tags"]["FI-8401A"] < 10
     seg = run["segments"][1]
     assert seg["instant"]["FI-8401A"] == pytest.approx(198.89, abs=0.05)       # M1 즉시 등가 전파
@@ -80,7 +78,7 @@ def test_one_pump_stop_is_buffered_at_first():
 def test_short_reduction_does_not_alarm_the_product_pump():
     run = RUNS["short"]
     assert first(run, "FI-8401A", "warn") is None and first(run, "FI-8401A", "alarm") is None
-    assert 300 <= first(run, "FI-P8101B-A", "alarm") <= 310                   # 정지 펌프 자신은 감속(5초) 뒤 곧바로 경보
+    assert first(run, "FI-P8101B-A", "alarm") == 300                          # 정지 펌프 자신은 즉시 경보
     assert min(flows(run)) > 151
 
 
@@ -159,26 +157,5 @@ def test_http_dynamic_is_separate_from_static():
     assert model["mode"] == "dynamic" and model["buffer"]["provenance"] == "synthetic assumption"
     run = client.post("/v1/plants/cdu/dynamic", headers=h, json=SCENARIOS["short"])
     assert run.status_code == 200 and run.json()["mode"] == "dynamic"
-    hou = client.post("/v1/plants/hou/dynamic", headers=h, json={})            # D14c: HOU 도 시간 재생을 지원한다
-    assert hou.status_code == 200 and hou.json()["buffer"]["target"] == "P-2701"
+    assert client.post("/v1/plants/hou/dynamic", headers=h, json={}).status_code == 422
     assert client.post("/v1/plants/xx/dynamic", headers=h, json={}).status_code == 404
-
-
-@pytest.mark.parametrize("plant,feed", [("rfcc", "P-1101A"), ("hou", "P-2101"), ("rhds", "P-3101"), ("vrds", "P-4101")])
-def test_other_plant_buffers_hold_the_normal_point_and_follow_an_upstream_fault(plant, feed):
-    """D14c(2026-11-29): 정상 운전은 액위·후속 유량이 그대로이고, 입력 쪽 고장이면 후속 유량이 체류 시간만큼 늦게 따라오며
-    원인을 없애면 돌아온다. 용기 수지가 닫힌다."""
-    m = DYN.models[plant]
-    q0 = m.describe()["normal_out_m3_h"]
-    normal = m.simulate({"duration_sec": 600, "sample_sec": 60})
-    assert all(s["level_m"] == pytest.approx(2.0, abs=1e-9) for s in normal["samples"]) and not normal["events"]
-    tag = next(iter(normal["samples"][0]["tags"]))
-    assert all(s["tags"][tag] == pytest.approx(m.calc.control[next(k for k in m.keys.values() if k[1] == tag)][0], abs=1e-6)
-               for s in normal["samples"])
-    run = m.simulate({"timeline": [{"at_sec": 0, "changes": {"causes": [{"parameter": f"{feed}/strainer_blockage", "value": 1.0}]}},
-                                   {"at_sec": 3600, "changes": {}}], "duration_sec": 7200, "sample_sec": 60})
-    out = [s["out_m3_h"] for s in run["samples"]]
-    assert out[1] < q0 and out[1] > out[10] > out[59] - 1e-6        # 서서히 줄어든다(즉시 정착이 아님)
-    # 원인을 없애면 돌아온다(PI 적분 시간 1200초라 1시간 뒤에도 약간의 넘침이 남는다: CDU +1.3 %, HOU +1.4 %)
-    assert out[-1] == pytest.approx(q0, rel=0.03) and abs(out[-1] - q0) < abs(out[59] - q0)
-    assert abs(run["balance"]["residual_m3"]) < 1e-8

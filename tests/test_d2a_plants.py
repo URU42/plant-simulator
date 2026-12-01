@@ -35,7 +35,7 @@ MODES = load_fault_modes(ROOT / "config/fault_modes.yaml")
 def setup(key: str, units=None):
     plant = load_plant(ROOT / f"config/plant_{key}.yaml")
     physics_path = ROOT / f"config/physics_{key}_twin.yaml"
-    runtime = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": physics_path, "physics_general": False, "dynamic_buffer": None,
+    runtime = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": physics_path, "physics_general": False,
                                                                                     **({"units": units} if units else {})})
     physics = load_physics(plant, physics_path)
     storage = Storage(":memory:")
@@ -43,66 +43,18 @@ def setup(key: str, units=None):
     return plant, runtime, physics, AnomalyBook(storage, plant, MODES, physics=physics), storage
 
 
-ALL_CASES = [(key, eid, mode) for key in PLANTS
-             for eid, modes in load_physics(load_plant(ROOT / f"config/plant_{key}.yaml"),
-                                            ROOT / f"config/physics_{key}_twin.yaml").scenarios.items() for mode in modes]
-_ROLES = {key: load_physics(load_plant(ROOT / f"config/plant_{key}.yaml"), ROOT / f"config/physics_{key}_twin.yaml").roles for key in PLANTS}
-# D14a 압축기 회로(압축기·축 구동기)는 아래 test_compressor_scenario_full_cycle 에서 따로 본다.
-COMPRESSOR_CASES = [c for c in ALL_CASES if _ROLES[c[0]][c[1]] in ("compressor", "driver")]
-CASES = [c for c in ALL_CASES if c not in COMPRESSOR_CASES]
+CASES = [(key, eid, mode) for key in PLANTS
+         for eid, modes in load_physics(load_plant(ROOT / f"config/plant_{key}.yaml"),
+                                        ROOT / f"config/physics_{key}_twin.yaml").scenarios.items() for mode in modes]
 
 
 def test_explicit_mapping_uses_catalog_ids_and_no_cdu_only_faults():
-    for key, eid, mode in ALL_CASES:
+    for key, eid, mode in CASES:
         assert mode in MODES, mode
         assert MODES[mode].applies_to(load_plant(ROOT / f"config/plant_{key}.yaml").equipment_by_id()[eid])
     # CDU 전용 밸브 고장을 다른 공장 설비에 붙이지 않는다.
     assert MODES["PM-DISCHARGE-VALVE-RESTRICTION"].equip_ids == ["P-8101A"]
-    assert all(mode != "PM-DISCHARGE-VALVE-RESTRICTION" for _, _, mode in ALL_CASES)
-
-
-@pytest.mark.parametrize(("key", "eid", "mode"), COMPRESSOR_CASES)
-def test_compressor_scenario_full_cycle(key, eid, mode):
-    """D14a: 압축기·구동기 시나리오는 주입 → 회로 해 → 정지·수리 → 복귀를 거치고, 물리 태그는 회로 해 변화만 받는다."""
-    plant, runtime, physics, book, storage = setup(key)
-    try:
-        owner = physics._owner[eid]
-        damage = any(st.damage for st in MODES[mode].stages)
-        event = book.inject(eid, mode, EPOCH + 10, 10)
-        book.stop(eid, EPOCH + 310)
-        if damage:
-            assert book.repair(eid, EPOCH + 400)[1] == [event.event_id]
-        plans = physics.parameter_plans(book.external(EPOCH, EPOCH + 600))
-        i = physics.adapters.index(owner)
-        normal = physics.state(EPOCH, physics.parameter_plans([]))[i]
-        held = physics.state(EPOCH + 300, plans)[i]
-        assert held != normal, "주입한 고장이 회로 해를 바꿔야 한다"
-        # 기체 쪽 고장(오염·흡입 제한·밸브 누설·구동기 회전수 감소)은 유량을 줄인다. 기어박스 윤활(트윈-3)은 기체 유량을 바꾸지 않고
-        # 윤활유 압력을 낮춘다. 손상은 수리 전까지 남는다.
-        if mode == "GB-LUBE-WEAR":
-            oil = owner.oil_keys[eid]["oil_pressure"]
-            assert held.lube > 0 and owner.sensor_centers(held)[oil] < owner.sensor_centers(normal)[oil]
-        else:
-            assert held.mass_flow_kg_s < normal.mass_flow_kg_s
-        assert (physics.state(EPOCH + 380, plans)[i] != normal) == damage      # 멈춘 뒤 수리 전: 손상만 남는다
-        assert physics.state(EPOCH + 560, plans)[i] == normal
-
-        def at(gen, second):
-            samples = gen.generate(START + timedelta(seconds=second - 1), START + timedelta(seconds=second + 1))
-            return {(s.equip_id, s.tag_id): s.value for s in samples if s.ts.timestamp() == EPOCH + second}
-
-        got, base = at(PlantGenerator(plant, runtime, book), 300), at(PlantGenerator(plant, runtime), 300)
-        decimals = {(e.equip_id, t.tag_id): t.decimals for e in plant.equipment for t in e.tags}
-        centers, reference = owner.sensor_centers(held), owner.sensor_centers(normal)
-        for tag in owner.tag_keys:                     # 물리 태그: 회로 해 변화만(z 중복 없음)
-            assert got[tag] - base[tag] == pytest.approx(centers[tag] - reference[tag], abs=1.001 * 10 ** -decimals[tag])
-        allowed = owner.tag_keys | {(e, t.tag_id) for e in owner.roles for t in plant.equipment_by_id()[e].tags}
-        for tag, value in got.items():                 # 축 사슬 밖 설비·태그는 그대로
-            if tag not in allowed:
-                assert value == base[tag], tag
-        assert at(PlantGenerator(plant, runtime, book), 900) == at(PlantGenerator(plant, runtime), 900)
-    finally:
-        storage.close()
+    assert all(mode != "PM-DISCHARGE-VALVE-RESTRICTION" for _, _, mode in CASES)
 
 
 @pytest.mark.parametrize(("key", "eid", "mode"), CASES)
@@ -141,8 +93,7 @@ def test_each_mapped_scenario_full_cycle_without_side_effects(key, eid, mode):
             assert not moved, "드럼 뒤 후속 고장이 상류 설비를 움직였다"
         else:
             assert moved, "연결된 후속(또는 상류) 설비가 회로 해로 변해야 한다"
-        # 진동·베어링(D14b): 회로 해(유량·동력·회전수)를 따라 같은 회로 설비에서도 움직인다
-        allowed = owner.tag_keys | owner.mech_keys | {(eid, t.tag_id) for t in plant.equipment_by_id()[eid].tags}
+        allowed = owner.tag_keys | {(eid, t.tag_id) for t in plant.equipment_by_id()[eid].tags}
         for tag, value in got.items():                 # 다른 설비·태그는 그대로 (비의도적 영향 없음)
             if tag not in allowed:
                 assert value == base[tag], tag
@@ -175,7 +126,7 @@ def test_other_plants_and_bypass_path_are_untouched(key):
         finally:
             ostorage.close()
         # 우회 경로: physics 없는 실행 설정은 기존 통계형 생성기 그대로, 물리 전용 모드는 걸 수 없다.
-        bypass = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False, "dynamic_buffer": None})
+        bypass = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False})
         assert PlantGenerator(plant, bypass).physics is None
         plain = AnomalyBook(storage, plant, MODES)
         assert "PM-IMPELLER-WEAR" not in {m.id for m in plain.applicable(eid)}
@@ -190,7 +141,7 @@ def test_physics_only_runs_for_units_holding_circuit_tags(key):
         circuit_units = {plant.equipment_by_id()[e].unit_id for e in physics.roles}
         other_unit = next(e.unit_id for e in plant.equipment if e.unit_id not in circuit_units)
         _, outside_runtime, _, _, _ = setup(key, units=[other_unit])
-        plain = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False, "dynamic_buffer": None, "units": [other_unit]})
+        plain = load_runtime(ROOT / f"config/runtime_{key}.yaml").model_copy(update={"physics": None, "physics_general": False, "units": [other_unit]})
         window = (START, START + timedelta(seconds=30))
         book.inject(next(iter(physics.scenarios)), "PM-SUCTION-LOSS", EPOCH + 2, 10)
         assert PlantGenerator(plant, outside_runtime, book).generate(*window) == PlantGenerator(plant, plain).generate(*window)
@@ -254,9 +205,7 @@ def test_catalog_cavitation_flag_matches_npsh_config(key):
     physics = load_physics(load_plant(ROOT / f"config/plant_{key}.yaml"), ROOT / f"config/physics_{key}_twin.yaml")
     for adapter, circuit in ((a, c) for a in physics.adapters for c in a.circuits()):
         case = adapter.case
-        if circuit["kind"].endswith("_compressor"):
-            configured = False                              # 압축기 회로에는 NPSH(캐비테이션) 모델이 없다
-        elif circuit["kind"] == "coupled":
+        if circuit["kind"] == "coupled":
             configured = case.network.pump_npsh is not None or any(
                 b.booster is not None and b.booster.npsh is not None for b in case.network.branches)
         else:

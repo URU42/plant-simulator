@@ -12,10 +12,9 @@ from collector.app import _require_physics_operator_token
 from common.config_models import ConfigError, load_plant, load_runtime
 from common.nelson import NelsonState
 from scripts.calibrate_noise import fit
-from simulator.fault import Effect, FaultEvent, hydraulic_plan, load_fault_modes, plan
+from simulator.fault import Effect, FaultEvent, load_fault_modes, plan
 from simulator.interactions import _hold
 from simulator.model import PlantGenerator
-from simulator.physics_adapter import CAVITATION_DRIVERS, LUBE_DRIVERS, VIBRATION_SIGNALS
 from simulator.physics_noise import Disturbance, loadings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,19 +71,7 @@ def test_no_tag_gets_both_the_circuit_solution_and_an_empirical_effect(key):
                 continue
             own = physics._owner[e.equip_id].tag_keys
             assert {k for k, tp in tags.items() if tp.via == "physics"} == own
-            # 트윈-3·4(2026-11-30): 흡입 악화를 회로가 풀면 그 설비 진동은 물리식이 내고, 유량비를 따르는 회로 태그에는 공정 전파를 겹치지 않는다
-            physical = set(physics.physical_parameters(mode, e.equip_id))
-            drivers = CAVITATION_DRIVERS & set(hydraulic_plan(mode))
-            owner = physics._owner[e.equip_id]
-            if (mode.boost is not None and e.equip_id in (mode.boost.equip_ids or ())
-                    and "suction_temperature_rise" not in getattr(owner, "parameters", ())):
-                drivers = frozenset()                      # I3 대상인데 회로가 흡입 온도를 못 푸는 펌프는 경험 진동 유지
-            signals = (VIBRATION_SIGNALS if drivers and drivers <= physical else ()) + \
-                (VIBRATION_SIGNALS + ("bearing_temp",) if LUBE_DRIVERS & physical else ())
-            vib = {(e.equip_id, t.tag_id) for t in e.tags if t.signal in signals}
-            follow = {k for i in physics.follow for k in physics.adapters[i].tag_keys}
-            assert {k: tp for k, tp in tags.items() if k not in own} == {
-                k: tp for k, tp in full.items() if k not in own and k not in vib and not (tp.via == "process" and k in follow)}
+            assert {k: tp for k, tp in tags.items() if k not in own} == {k: tp for k, tp in full.items() if k not in own}
 
 
 @pytest.mark.parametrize("key", KEYS)

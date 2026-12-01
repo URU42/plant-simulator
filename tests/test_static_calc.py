@@ -82,15 +82,9 @@ def test_circuit_change_does_not_move_equipment_outside_the_circuit(plant):
     c = REG.get(plant)
     for a in c.adapters.values():
         name = "speed_ratio"
-        # 압축기 회로(D14a)는 회전수를 축 사슬 맨 위 구동기 원인 값으로 받는다
-        owner = next((d for d in reversed(getattr(a, "chain", [])) if d in a.speed_keys), a.primary) if hasattr(a, "chain") else a.primary
-        if f"{owner}/{name}" not in c.params:
-            continue
-        r = calc(plant, causes=[{"parameter": f"{owner}/{name}", "value": 0.95}])
+        r = calc(plant, causes=[{"parameter": f"{a.primary}/{name}", "value": 0.95}])
         # 결합 회로 유량이 바뀌면 고정 분배 대용모델로 하류 단일 펌프 회로만 함께 움직인다(M2, 2026-11-26)
         split = {c.adapters[s].primary for s, src in c.split_from.items() if src == a.circuits()[0]["id"]}
-        # 공장 열수지(트윈-4, 2026-11-30): 가열로 공기 팬도 공급 유량비를 따라 움직인다
-        split |= {c.adapters[s].primary for s, src in c.heat_from.items() if src == a.circuits()[0]["id"]}
         assert {k[0] for k in changed(r)} <= set(a.roles) | split, a.primary
         for b in r["circuits"]:
             assert abs(b["mass_residual_kg_s"]) < 1e-6
@@ -403,7 +397,7 @@ def test_wear_severe_limit_is_one_and_a_half():
         for p in REG.get(plant).params.values():
             if p.name == "impeller_wear":
                 assert p.hi <= 1.5 + 1e-9 and p.validated() == (0.0, 1.0), p.id
-                assert p.unit == "배수(1 = 검증 최대)" and p.note.startswith(("1 = 양정 −", "1 = 헤드 −"))   # 헤드: 압축기(D14a)
+                assert p.unit == "배수(1 = 검증 최대)" and p.note.startswith("1 = 양정 −")
 
 
 # --- D11 조치 효과 시뮬레이션 (2026-11-26) ---------------------------------------------------------------
@@ -450,33 +444,3 @@ def test_concurrent_requests_are_isolated():
         together = list(pool.map(post, bodies))
     for i, r in enumerate(together):
         assert r["tags"] == alone[i % 4]["tags"] and r["circuits"] == alone[i % 4]["circuits"]
-
-
-def test_suction_temperature_rise_moves_the_suction_fluid_temperature_tag():
-    # 2026-11-27: 캐비테이션 모델이 있는 P-8303A 는 흡입 유체 온도(TI-8303B)를 물리 출력으로 낸다(원인 값 1 = +15 K).
-    # 그 전에는 경험식 신호라 원인 값을 바꿔도 계산값이 그대로여서 진단이 가장 직접적인 증거를 쓰지 못했다.
-    base = by_tag(calc("cdu"))[("P-8303A", "TI-8303B")]
-    hot = by_tag(calc("cdu", causes=[{"parameter": "P-8303A/suction_temperature_rise", "value": 1.0}]))[("P-8303A", "TI-8303B")]
-    assert base["basis"] == hot["basis"] == "physics"
-    assert hot["value"] - base["value"] == pytest.approx(15.0, abs=0.05)
-    assert by_tag(calc("cdu"))[("P-8303A", "TI-8303A")]["basis"] == "physics_mech"  # 베어링 온도는 반경험 물리식(D14b)
-
-
-def test_single_fan_speed_is_a_physical_signal_at_all_operating_points():
-    key = ("F-8201", "SI-8201A")
-    normal = by_tag(calc("cdu"))[key]
-    slower = by_tag(calc("cdu", causes=[{"parameter": "F-8201/speed_ratio", "value": 0.95}]))[key]
-    worn = by_tag(calc("cdu", causes=[{"parameter": "F-8201/impeller_wear", "value": 0.5}]))[key]
-    assert normal["basis"] == slower["basis"] == worn["basis"] == "physics"
-    assert slower["value"] == pytest.approx(normal["value"] * 0.95)
-    assert worn["value"] == pytest.approx(normal["value"])
-
-
-def test_fan_wear_reduces_flow_without_a_modeled_flow_controller():
-    key = ("F-8201", "FI-8201A")
-    normal = by_tag(calc("cdu"))[key]
-    cause = [{"parameter": "F-8201/impeller_wear", "value": 0.6}]
-    worn = by_tag(calc("cdu", causes=cause))[key]
-    expected = by_tag(open_loop("cdu").calculate({"causes": cause}))[key]
-    assert worn["value"] < normal["value"]
-    assert worn["value"] == pytest.approx(expected["value"])
