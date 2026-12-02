@@ -362,5 +362,6 @@ class SingleAdapter:
                 out[key] = self.control[key][0] * state.speed_ratio / normal.speed_ratio
         cav = mechanical.cavitation_index(state.npsh_margin, normal.npsh_margin) if self.case.npsh is not None else 0.0
         out.update(mechanical.centers(self.machine, self.control, state.speed_ratio / normal.speed_ratio,
-                                      state.flow_m3_s / normal.flow_m3_s, state.shaft_w / normal.shaft_w, state.wear, cav))
+                                      state.flow_m3_s / normal.flow_m3_s, state.shaft_w / normal.shaft_w, state.wear, cav,
+                                      fluid_dt=state.fluid_temp_k - normal.fluid_temp_k if self.case.npsh else 0.0))
         return out
