@@ -171,7 +171,8 @@ class CompressorAdapter:
             out.update(mechanical.centers(m, self.control, state.speed_ratio / n.speed_ratio, state.mass_flow_kg_s / n.mass_flow_kg_s,
                                           state.shaft_w / n.shaft_w, state.wear if m.equip_id == self.primary else 0.0,
                                           lube=state.lube if gb else 0.0, gear=state.gear if gb else 0.0,
-                                          lube_gain=self.lube_gear_gain))
+                                          lube_gain=self.lube_gear_gain,
+                                          fluid_dt=state.suction_temp_k - n.suction_temp_k if m.equip_id == self.primary else 0.0))
         for g in self.gearboxes:
             out.update(mechanical.oil_centers(self.oil_keys[g], self.control, state.lube))
         return out
