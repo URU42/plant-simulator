@@ -72,7 +72,7 @@ def derive_rule(equip_type: str, t: TagConfig) -> str | None:
     terms = t.derive.terms
     if equip_type == "PM" and t.signal == "current" and len(terms) == 2 and terms[1].minus:
         return "I1"
-    if equip_type == "CC" and t.signal == "discharge_temp" and len(terms) == 3:
+    if equip_type in ("CC", "RC") and t.signal == "discharge_temp" and len(terms) == 3:
         return "I2"
     return None
 
