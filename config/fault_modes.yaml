@@ -81,7 +81,7 @@ fault_modes:
         - { signal: discharge_pressure, over: suction_pressure, offset: 1.01325, direction: 1, span: 0.02 }
       gain: 0.5
       max_gain: 1.5
-    equip_ids: [C-1401, C-2301, C-3101, C-4101, B-1201]   # 원심 압축기와 RFCC 주 공기 송풍기 (설비 유형 CC 는 왕복동과 구분하지 않는다)
+    equip_ids: [C-1401, C-2301, C-3101, C-4101, B-1201]   # 원심 압축기와 RFCC 주 공기 송풍기 (왕복동은 설비 유형 RC)
     unobserved: [안티서지 밸브 개도, 서지 한계선 대비 운전점(유량-양정)]
     label:
       kind: 공정·기계 이상

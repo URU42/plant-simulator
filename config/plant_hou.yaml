@@ -39,7 +39,8 @@ plant:
 # 설비 유형 매핑. kind 는 기계 종류 (참고)
 equipment_types:
   - { type: PM, name: 펌프, prefix: P, kind: pump }
-  - { type: CC, name: 압축기, prefix: C, kind: compressor }
+  - { type: CC, name: 원심 압축기, prefix: C, kind: compressor }
+  - { type: RC, name: 왕복동 압축기, prefix: C, kind: compressor }
   - { type: FN, name: 팬, prefix: F, kind: fan }
   - { type: MT, name: 전동기, prefix: M, kind: motor }
   - { type: GB, name: 기어박스, prefix: GB, kind: gearbox }
@@ -433,7 +434,7 @@ equipment:
           control: { mean: 330.4, sigma: 0.5092344403884889 } }
   - equip_id: C-2201
     name: "보충 수소 압축기 (Make-up Hydrogen Compressor)"
-    type: CC
+    type: RC
     unit_id: UNIT-HOU-02
     driven_by: M-2201
     tags:
