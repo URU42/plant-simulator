@@ -432,7 +432,7 @@ equipment:
           control: { mean: 150.23655, sigma: 1.11464 } }
   # ---------------- UNIT-CDU-03 U-821 ----------------
   - equip_id: F-8201
-    name: "가열로 강제 통풍 팬 (Crude Heater FD Fan)"
+    name: "가열로 FD 팬 (Crude Heater FD Fan)"
     type: FN
     unit_id: UNIT-CDU-03
     tags:
@@ -475,7 +475,7 @@ equipment:
           description: "회전속도",
           limits: { warn_hi: 1250, alarm_hi: 1300 },
           normal_ref: "1,185~1,191",
-          limit_basis: "6극 유도전동기 정격 속도 기준 가정값",
+          limit_basis: "6극 유도 모터 정격 속도 기준 가정값",
           interval_sec: 1,
           decimals: 4,
           seed_key: cdu-r017,

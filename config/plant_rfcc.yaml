@@ -47,10 +47,10 @@ plant:
 # 설비 유형 매핑. kind 는 기계 종류 (참고)
 equipment_types:
   - { type: PM, name: 펌프, prefix: P, kind: pump }
-  - { type: BL, name: 송풍기, prefix: B, kind: blower }
-  - { type: EX, name: 팽창 터빈, prefix: E, kind: expander }
+  - { type: BL, name: 블로워, prefix: B, kind: blower }
+  - { type: EX, name: 익스팬더, prefix: E, kind: expander }
   - { type: CC, name: 원심 압축기, prefix: C, kind: compressor }
-  - { type: ST, name: 증기 터빈, prefix: T, kind: turbine }
+  - { type: ST, name: 스팀 터빈, prefix: T, kind: turbine }
 
 # 표준 태그 (신호 종류 · 대표 접두어 · 대표 단위). 태그별 실제 단위는 각 태그에 적는다
 signals:
@@ -255,7 +255,7 @@ equipment:
           control: { mean: 19.01285, sigma: 0.030415587636555778 } }
   # ---------------- UNIT-RFCC-02 촉매 재생 ----------------
   - equip_id: B-1201
-    name: "주 공기 송풍기 (Main Air Blower)"
+    name: "주 공기 블로워 (Main Air Blower)"
     type: BL
     unit_id: UNIT-RFCC-02
     driven_by: E-1202
@@ -270,7 +270,7 @@ equipment:
           limits: { warn_hi: 85, alarm_hi: 95, trip_hi: 105 }, limit_basis: "터보기계 베어링 85/95/105 ℃(다른 공장 압축기에서 가장 흔한 값) (synthetic, 2026-11-23 · 이전 μ±3σ/4.5σ/6σ(D23) 대체)",
           interval_sec: 10, decimals: 4, seed_key: r009, control: { mean: 76.98085, sigma: 0.18529889308277228 } }
       - { tag_id: PS-B-1201, signal: suction_pressure, unit: bar(g), description: "입구 공기 압력",
-          limits: { trip_lo: -0.1, alarm_lo: -0.08, warn_lo: -0.05 }, limit_basis: "주 공기 송풍기 입구(대기 흡입) — 입구 필터 막힘 저압 −0.05/−0.08/−0.10 bar(g) (AI 결정, synthetic, 2026-11-23 · 이전 μ±3σ/4.5σ/6σ(D23) 대체)",
+          limits: { trip_lo: -0.1, alarm_lo: -0.08, warn_lo: -0.05 }, limit_basis: "주 공기 블로워 입구(대기 흡입) — 입구 필터 막힘 저압 −0.05/−0.08/−0.10 bar(g) (AI 결정, synthetic, 2026-11-23 · 이전 μ±3σ/4.5σ/6σ(D23) 대체)",
           interval_sec: 1, decimals: 4, seed_key: r010, control: { mean: -0.0149, sigma: 0.0010244233694958035 } }
       - { tag_id: PD-B-1201, signal: discharge_pressure, unit: bar(g), description: "토출 공기 압력",
           limits: { warn_hi: 3.02, alarm_hi: 3.17, trip_hi: 3.32 }, limit_basis: "CDU·HOU·RHDS·VRDS 같은 신호 비율 중앙값: warn_hi 1.078μ·alarm_hi 1.131μ·trip_hi 1.187μ (synthetic, 2026-11-23 · 이전 μ±3σ/4.5σ/6σ(D23) 대체)",
@@ -286,7 +286,7 @@ equipment:
           interval_sec: 1, decimals: 4, seed_key: r014, control: { mean: 2.2176, sigma: 0.003996040570360755 } }
   # ---------------- UNIT-RFCC-03 동력 회수 ----------------
   - equip_id: E-1202
-    name: "동력 회수 팽창 터빈 (Power Recovery Expander)"
+    name: "동력 회수 익스팬더 (Power Recovery Expander)"
     type: EX
     unit_id: UNIT-RFCC-03
     tags:
@@ -478,7 +478,7 @@ equipment:
           interval_sec: 1, decimals: 4, seed_key: r050, control: { mean: 8197.837599999999, sigma: 3.781409943188472 } }
   # ---------------- UNIT-RFCC-06 습가스 압축 구동 ----------------
   - equip_id: T-1401
-    name: "습가스 압축기 구동 증기 터빈 (Wet Gas Compressor Driver Steam Turbine)"
+    name: "습가스 압축기 구동 스팀 터빈 (Wet Gas Compressor Driver Steam Turbine)"
     type: ST
     unit_id: UNIT-RFCC-06
     # 시작 운전점. 주석을 풀면 설계 회전속도(SI-T-1401 μ 8197.84 rpm) 대비 비 r 로 이 터빈과 피구동 C-1401 의
