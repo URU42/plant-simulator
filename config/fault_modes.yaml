@@ -67,7 +67,7 @@ fault_modes:
         - { equip: driven, count: 1, opens_in: S2, related_to: self }       # S2 회전속도 공유, S3 진동·유량
 
   - id: CC-SURGE
-    name: 원심 압축기·송풍기 서지
+    name: 원심 압축기·블로워 서지
     basis: &surge_basis 성능 맵 없음, 서지 한계·운전점을 계산하지 않는다
     # 교호작용 I5 (2026-11-25 D1, 수치는 synthetic): 저유량 × 고압축비가 겹치면 맥동(wobble)과 축 진동(step)을 키운다.
     # 배율 = 1 + 0.5 × 저유량 수준 × 압축비 수준. 저유량은 사건의 유량 저하 10σ 에서 1, 압축비는 절대압 토출/흡입 비가 2 % 오르면 1.
@@ -452,7 +452,7 @@ fault_modes:
         hydraulic: [{parameter: strainer_blockage, amount: 1, rise_sec: 600}]
 
   - id: EX-CATALYST-EROSION
-    name: 팽창 터빈 촉매 미립자 부착·침식
+    name: 익스팬더 촉매 미립자 부착·침식
     equip_types: [EX]
     unobserved: [배기가스 입구 온도, 배기가스 고형분(촉매 미립자) 농도, 블레이드 상태]
     label:

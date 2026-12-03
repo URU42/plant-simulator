@@ -42,7 +42,7 @@ equipment_types:
   - { type: CC, name: 원심 압축기, prefix: C, kind: compressor }
   - { type: RC, name: 왕복동 압축기, prefix: C, kind: compressor }
   - { type: FN, name: 팬, prefix: F, kind: fan }
-  - { type: MT, name: 전동기, prefix: M, kind: motor }
+  - { type: MT, name: 모터, prefix: M, kind: motor }
   - { type: GB, name: 기어박스, prefix: GB, kind: gearbox }
 
 # 표준 태그 (신호 종류 · 대표 접두어 · 대표 단위). 태그별 실제 단위는 각 태그에 적는다
@@ -396,7 +396,7 @@ equipment:
   # ---------------- UNIT-HOU-02 보충 수소 압축 ----------------
   # 합성 추가 (2026-11-26): 자료에 없는 구동 전동기 (C-2201 직결). M-3102(RHDS) 를 본떴다. 한계값 없음, μ·σ 는 합성값. 회전속도 μ·σ 는 C-2201 에 맞췄다
   - equip_id: M-2201
-    name: "보충 수소 압축기 구동 전동기 (Make-up Hydrogen Compressor Motor)"
+    name: "보충 수소 압축기 구동 모터 (Make-up Hydrogen Compressor Motor)"
     type: MT
     unit_id: UNIT-HOU-02
     tags:
@@ -419,7 +419,7 @@ equipment:
       - { tag_id: II-M2201,
           signal: current,
           unit: "A",
-          description: "전동기 전류",
+          description: "모터 전류",
           interval_sec: 1,
           decimals: 2,
           seed_key: hou-r121,
@@ -427,7 +427,7 @@ equipment:
       - { tag_id: SI-M2201,
           signal: speed,
           unit: "rpm",
-          description: "전동기 회전속도",
+          description: "모터 회전속도",
           interval_sec: 1,
           decimals: 2,
           seed_key: hou-r122,
@@ -553,7 +553,7 @@ equipment:
   # ---------------- UNIT-HOU-03 수소 순환 ----------------
   # 합성 추가 (2026-11-26): 자료에 없는 가변속 전동기·증속 기어박스 (M-2301 → GB-2301 → C-2301, 기어박스 윤활유는 P-2501). M-3101·GB-3101(RHDS) 를 본떴다. 한계값 없음, μ·σ 는 합성값. 회전속도 μ·σ 는 C-2301 에 맞췄다
   - equip_id: M-2301
-    name: "순환가스 압축기 구동 가변속 전동기 (Recycle Gas Compressor VFD Motor)"
+    name: "순환가스 압축기 구동 VFD 모터 (Recycle Gas Compressor VFD Motor)"
     type: MT
     unit_id: UNIT-HOU-03
     tags:
@@ -576,7 +576,7 @@ equipment:
       - { tag_id: II-M2301,
           signal: current,
           unit: "A",
-          description: "전동기 전류",
+          description: "모터 전류",
           interval_sec: 1,
           decimals: 2,
           seed_key: hou-r111,
@@ -584,7 +584,7 @@ equipment:
       - { tag_id: SI-M2301,
           signal: speed,
           unit: "rpm",
-          description: "전동기 회전속도",
+          description: "모터 회전속도",
           interval_sec: 1,
           decimals: 1,
           seed_key: hou-r112,
@@ -796,7 +796,7 @@ equipment:
           control: { mean: 5285.1, sigma: 8.813536615154364 } }
   # ---------------- UNIT-HOU-04 반응기 가열 ----------------
   - equip_id: FN-2401
-    name: "반응기 가열로 연소공기·배기 팬 (FD/ID Fan)"
+    name: "반응기 가열로 FD/ID 팬 (FD/ID Fan)"
     type: FN
     unit_id: UNIT-HOU-04
     tags:
