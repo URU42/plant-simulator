@@ -11,7 +11,7 @@ def test_modelica_inputs_and_python_operating_points_share_yaml(config_dir):
     assert len(points) == 11
     assert "source(p=375990)" in source
     assert "s1(resistance=14000000)" in source and "s2(resistance=14000000)" in source
-    assert "boosterStrainer(resistance=1022230000)" in source
+    assert "boosterStrainer(resistance=189160000)" in source      # 2026-12-04 드럼 회로로 다시 역산(전 1022230000)
     assert points["SpeedLow"][1].speed_rpm == 3240
     assert points["SpeedHigh"][1].speed_rpm == pytest.approx(3960)
     assert points["ValveRestricted"][1].valve_openings[case.control_valve] == 0.4
@@ -26,7 +26,8 @@ def test_modelica_inputs_and_python_operating_points_share_yaml(config_dir):
     assert flow["StrainerBlocked"] < flow["Normal"]
     assert flow["ImpellerWorn"] < flow["Normal"]
     assert flow["ValveRestricted"] < flow["ThroughputReduced"] < flow["Normal"]
-    assert flow["BoosterStrainerBlocked"] < flow["Normal"]
+    # 2026-12-04 흡입 드럼: 후속 펌프 막힘은 드럼 액위가 받아 입력 측 헤더 유량을 바꾸지 않는다(직결 때는 줄었다)
+    assert flow["BoosterStrainerBlocked"] == pytest.approx(flow["Normal"], rel=1e-9)
 
 
 @pytest.mark.parametrize("key", ["cdu", "hou", "rfcc", "rhds", "vrds"])

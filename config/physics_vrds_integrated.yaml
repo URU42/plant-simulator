@@ -3,6 +3,8 @@
 # 밀도·회전수·효율·체절 비·배관 치수·분기 압력 비율·NPSHr·정상 NPSH 여유비·유체 온도는 합성 설계 선택이며 현장 자료가 아니다.
 # 입력 펌프 두 대의 직렬·병렬 관계와 토출 라인(10 m, 2 m/s, 체크밸브 K 2.0, 게이트 K 0.2)도 합성 가정이다(PU-D4·D5a).
 # 고장 최대치는 아래 목표(태그 단위)에 닿도록 역산했다. None 은 해당 하한이 마스터에 없어 기본 10 % 를 쓴 항목.
+# 제품 분기 끝에 후속 펌프 흡입 드럼(탑·드럼 대용모델, 2026-11-26, open-issues 42·43): inlet_abs_pa = 정상 후속 흡입압.
+#   액위 조절 밸브(정상점 토출 저항의 50 %, 정상 개도 0.5)가 유출 = 유입을 맞추고, 고장 최대치는 드럼 회로로 역산했다.
 #   product_flow_m3h: 110.52
 #   valve_share_basis: flow
 #   source_suction: 2.576
@@ -32,16 +34,16 @@ downstream_path:
 downstream_branch: virtual:product-branch
 control_valve: virtual:product-control-valve
 atmospheric_pa: 101325.0
-max_strainer_resistance_pa_s2_m6: 49635000.0
+max_strainer_resistance_pa_s2_m6: 49717600.0
 max_impeller_head_loss: 0.1
 max_impeller_efficiency_loss: 0.22
 max_valve_opening_loss: 0.6
-max_booster_strainer_resistance_pa_s2_m6: 10848600000.0
+max_booster_strainer_resistance_pa_s2_m6: 39838800.0
 max_booster_head_loss: 0.1
 max_booster_efficiency_loss: 0.22
 station:
   topology: series
-  max_second_strainer_resistance_pa_s2_m6: 2335480000.0
+  max_second_strainer_resistance_pa_s2_m6: 2341700000.0
   units:
   - unit_id: P-4101
     pump: &id001
@@ -99,11 +101,14 @@ network:
         length_m: 220
         diameter_m: 0.17
         darcy_factor: 0.025
-        minor_loss_k: 5894.24615005137
+        minor_loss_k: 5902.088770396605
     valves:
       virtual:product-control-valve:
         diameter_m: 0.17
-        full_open_k: 2150.7430206571516
+        full_open_k: 2142.900400311917
+    drum:
+      inlet_abs_pa: 561325.0
+      level_valve_share: 0.5
     booster:
       speed_rpm: 1780
       pump:

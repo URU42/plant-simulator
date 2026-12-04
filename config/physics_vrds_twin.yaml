@@ -22,4 +22,4 @@ scenarios:
 scenario_exclusions:
   P-4102/PM-SUCTION-HOT: "흡입 유체 온도 상승의 증기압·NPSH 영향을 이 결합 회로가 계산하지 않아(캐비테이션 모델 없음) 일부만 물리로 표현됩니다. 트윈에서 주입하지 않습니다."
 # 정상 흔들림의 원인 변동(정상값 대비 표준편차, synthetic 2026-11-26): scripts/calibrate_noise.py. 입력 펌프 두 대의 유량·압력이 나눠 갖는다.
-disturbance: { suction: 0.0029072, speed: 0.00095, demand: 0.0210417 }
+disturbance: { suction: 0.0029072, speed: 0.00095, demand: 0.0205631 }   # 2026-12-04 흡입 드럼 회로로 다시 계산(전 demand 0.0210417)

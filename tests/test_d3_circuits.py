@@ -67,8 +67,10 @@ def test_every_parameter_is_graded_from_weak_to_severe(key):
     a = open_plant(key)[3]
     # 고장 펌프(둘째 펌프 파라미터 5·6 은 둘째)와 후속 펌프의 유량. 병렬의 다른 펌프는 부하를 받아 늘어난다.
     def flow(v, pump):
-        c = a.sensor_centers(a.solve(*v))
-        return c[a.keys[pump]["flow"]], c[a.keys[a.downstream]["flow"]]
+        r = a.solve(*v)
+        c = a.sensor_centers(r)
+        opening = next(b for b in r.branches if b.branch_id == a.case.downstream_branch).level_valve_opening
+        return c[a.keys[pump]["flow"]], c[a.keys[a.downstream]["flow"]], opening
     drum = next(b for b in a.case.network.branches if b.branch_id == a.case.downstream_branch).drum is not None
     for i in range(7):
         faulted = a.second if i >= 5 else a.primary
@@ -79,6 +81,11 @@ def test_every_parameter_is_graded_from_weak_to_severe(key):
             if pump == 0 and i in (3, 4) and drum:
                 # 후속 펌프 흡입 드럼(RFCC·HOU)이 앞뒤를 끊는다: 후속 펌프 고장은 앞 펌프 유량을 바꾸지 않는다(액위가 받는다).
                 assert values == pytest.approx([base[pump]] * len(values), rel=1e-9)
+                continue
+            if pump == 1 and i == 4 and drum and values == pytest.approx([base[pump]] * len(values), rel=1e-9):
+                # 드럼 회로 후속 펌프 마모(양정 감소)는 액위 조절 밸브가 더 열려 받을 수 있다(CDU, 2026-12-04): 유량 대신 개도가 커진다.
+                openings = [row[2] for row in series]
+                assert openings == sorted(openings) and openings[-1] > openings[0]
                 continue
             assert values == sorted(values, reverse=True) and values[-1] < values[0]
             assert values[1] > 0.9 * base[pump], f"파라미터 {i}: 10 % 크기에서 유량이 무너진다"

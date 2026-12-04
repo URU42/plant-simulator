@@ -191,10 +191,11 @@ def test_example_exports_observations_and_evaluation_separately(config_dir, tmp_
 
 
 @pytest.mark.parametrize(('mode', 'amount', 'fault', 'directions'), [
-    ('PM-SUCTION-LOSS', 1.0, True, (-1, -1, -1, -1, -1, -1, -1)),
-    ('PM-IMPELLER-WEAR', 1.0, True, (0, -1, -1, 1, -1, -1, -1)),
-    ('PM-DISCHARGE-VALVE-RESTRICTION', 1.0, True, (0, 1, -1, -1, -1, -1, -1)),
-    ('OP-THROUGHPUT-CHANGE', 0.2, False, (0, 1, -1, -1, -1, -1, -1)),
+    # 2026-12-04 흡입 드럼: 후속 흡입압이 드럼에 고정돼, 제품 유량이 줄면 후속 펌프 토출압(PI-8401B)은 곡선상 오른다(+1)
+    ('PM-SUCTION-LOSS', 1.0, True, (-1, -1, -1, -1, -1, 1, -1)),
+    ('PM-IMPELLER-WEAR', 1.0, True, (0, -1, -1, 1, -1, 1, -1)),
+    ('PM-DISCHARGE-VALVE-RESTRICTION', 1.0, True, (0, 1, -1, -1, -1, 1, -1)),
+    ('OP-THROUGHPUT-CHANGE', 0.2, False, (0, 1, -1, -1, -1, 1, -1)),
 ])
 def test_all_cdu_operating_scenarios(coupled, mode, amount, fault, directions):
     plant, runtime, physics, book = coupled

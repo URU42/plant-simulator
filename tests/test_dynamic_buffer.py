@@ -72,7 +72,7 @@ def test_one_pump_stop_is_buffered_at_first():
     assert at[290]["product_in_m3_h"] - at[300]["product_in_m3_h"] > 80
     assert MU - at[360]["tags"]["FI-8401A"] < 10
     seg = run["segments"][1]
-    assert seg["instant"]["FI-8401A"] == pytest.approx(198.89, abs=0.05)       # M1 즉시 등가 전파
+    assert seg["instant"]["FI-8401A"] == pytest.approx(196.17, abs=0.05)       # M1 즉시 등가 전파(2026-12-04 흡입 드럼, 전 198.89)
 
 
 def test_short_reduction_does_not_alarm_the_product_pump():
@@ -143,7 +143,7 @@ def test_static_calculation_is_unchanged():
     from simulator.static_calc import flow_control_off
     with flow_control_off():                  # D6 가 받는 개방 회로 정적 값
         r = c.calculate(STOP)
-    assert {t["tag_id"]: t["value"] for t in r["tags"] if t["equip_id"] == "P-8401A"}["FI-8401A"] == pytest.approx(198.89, abs=0.05)
+    assert {t["tag_id"]: t["value"] for t in r["tags"] if t["equip_id"] == "P-8401A"}["FI-8401A"] == pytest.approx(196.17, abs=0.05)   # 2026-12-04 흡입 드럼(전 198.89)
     assert "mode" not in r
     held = c.calculate(STOP)                  # 화면 정적 계산(유량 제어 가정): 제품 분기 FIC 가 유량을 지킨다(2026-11-26)
     assert {t["tag_id"]: t["value"] for t in held["tags"] if t["equip_id"] == "P-8401A"}["FI-8401A"] == pytest.approx(MU, abs=0.05)
