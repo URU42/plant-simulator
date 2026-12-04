@@ -153,7 +153,7 @@ equipment:
           interval_sec: 1,
           decimals: 3,
           seed_key: rhds-r004,
-          control: { mean: 80.167, sigma: 0.216555 } }
+          control: { mean: 80.167, sigma: 0.215962 } }
       - { tag_id: FI-P3101,
           signal: flow,
           unit: "m3/h",
@@ -250,7 +250,7 @@ equipment:
           interval_sec: 1,
           decimals: 3,
           seed_key: rhds-r103,
-          control: { mean: 80.103, sigma: 0.216983 } }
+          control: { mean: 80.103, sigma: 0.216389 } }
       - { tag_id: PI-D-P3101S2,
           signal: discharge_pressure,
           unit: "bar(g)",
@@ -260,7 +260,7 @@ equipment:
           interval_sec: 1,
           decimals: 2,
           seed_key: rhds-r104,
-          control: { mean: 155.07, sigma: 0.432607 } }
+          control: { mean: 155.07, sigma: 0.43142 } }
       - { tag_id: FI-P3101S2,
           signal: flow,
           unit: "m3/h",

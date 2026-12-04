@@ -18,7 +18,10 @@ max_impeller_efficiency_loss: 0.20
 max_valve_opening_loss: 0.60
 # 후속 펌프 P-8401A 시나리오 (2026-11-24 추가, synthetic). 흡입압 태그가 없어 막힘 최대치는 FI-8401A 145 m3/h
 # (경고 하한 151·경보 하한 130 사이)에 닿도록 역산했다. 마모는 토출압 하한에 닿지 않는 회로라 양정 10 %·효율 20 % 를 쓴다.
-max_booster_strainer_resistance_pa_s2_m6: 1022230000
+# 2026-12-04: 제품 분기 끝에 흡입 드럼(AT 바닥 대용, 탑·드럼 대용모델, HOU·RFCC·RHDS·VRDS 와 같은 형식)을 넣었다.
+#   inlet_abs_pa = 정상 P-8401A 흡입 절대압(직결 회로 정상 해), 액위 조절 밸브 몫 0.5. 정상점은 직결 회로와 같다.
+#   막힘 최대치는 드럼 회로에서 같은 기준(FI-8401A 145 m3/h, NPSH 여유비 0.85 중 먼저)으로 다시 역산했다(전 1022230000).
+max_booster_strainer_resistance_pa_s2_m6: 189160000
 max_booster_head_loss: 0.10
 max_booster_efficiency_loss: 0.20
 station:
@@ -53,6 +56,7 @@ network:
         virtual:cdu-process-equivalent: { length_m: 120, diameter_m: 0.10, darcy_factor: 0.025, minor_loss_k: 71.18038 }
       valves:
         virtual:feed-valve: { diameter_m: 0.10, full_open_k: 5 }
+      drum: { inlet_abs_pa: 331971.2863, level_valve_share: 0.5 }
       booster:
         speed_rpm: 3600
         pump:

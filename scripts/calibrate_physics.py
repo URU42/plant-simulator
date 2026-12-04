@@ -82,13 +82,13 @@ DESIGN = {
                    tail_drop_fraction=0.15, efficiency_loss=0.20, valve_opening_loss=0.60,
                    feed_temp_k=473.15, feed_npshr_m=5.0, feed_margin=2.5, booster_temp_k=313.15, booster_npshr_m=3.0, booster_margin=2.2),
     # RHDS: 상압잔사 원료 → 고압 반응부 → 분리 → 분별탑 → 고온 잔사유 이송 펌프(4극 저속).
-    "rhds": Design("P-3101", "P-3101-S2", "series", "P-3102", density=950, speed=3570, booster_speed=1780, shutoff_ratio=1.20,
+    "rhds": Design("P-3101", "P-3101-S2", "series", "P-3102", drum=True, density=950, speed=3570, booster_speed=1780, shutoff_ratio=1.20,
                    booster_shutoff_ratio=1.20, efficiency=0.70, booster_efficiency=0.68, product_length=240,
                    other_length=85, tail_length=45, velocity=2.1, other_outlet_fraction=0.10,
                    tail_drop_fraction=0.18, efficiency_loss=0.20, valve_opening_loss=0.60,
                    feed_temp_k=473.15, feed_npshr_m=6.0, feed_margin=2.8, booster_npshr_m=3.5, booster_margin=1.8),
     # VRDS: 감압잔사 원료(고점도는 고정 Darcy로 단순화) → 고압 반응부 → 분리 → 분별탑 → 고온 잔사유 이송 펌프.
-    "vrds": Design("P-4101", "P-4101-S2", "series", "P-4102", density=990, speed=3570, booster_speed=1780, shutoff_ratio=1.20,
+    "vrds": Design("P-4101", "P-4101-S2", "series", "P-4102", drum=True, density=990, speed=3570, booster_speed=1780, shutoff_ratio=1.20,
                    booster_shutoff_ratio=1.18, efficiency=0.69, booster_efficiency=0.66, product_length=220,
                    other_length=80, tail_length=55, velocity=2.0, other_outlet_fraction=0.11,
                    tail_drop_fraction=0.14, efficiency_loss=0.22, valve_opening_loss=0.60,
